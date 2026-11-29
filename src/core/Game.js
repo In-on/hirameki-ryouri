@@ -1,0 +1,284 @@
+import * as THREE from 'three';
+import { RenderPipeline } from '../render/RenderPipeline.js';
+import { createTextureLibrary } from '../materials/textures.js';
+import { createMaterials } from '../materials/Materials.js';
+import { buildKitchen } from '../world/Kitchen.js';
+import { createLighting } from '../world/Lighting.js';
+import { buildCityscape } from '../world/Cityscape.js';
+import { PlayerController } from '../player/PlayerController.js';
+import { Input } from '../input/Input.js';
+import { InteractionSystem } from '../interaction/InteractionSystem.js';
+import { UI } from '../ui/UI.js';
+import { IngredientUI } from '../ui/IngredientUI.js';
+import { ItemSystem } from '../ingredients/ItemSystem.js';
+import { resolveQuality, isTouchDevice } from './Quality.js';
+import { CutUI } from '../ui/CutUI.js';
+import { preloadIngredientModels } from '../ingredients/IngredientModels.js';
+import { Cutting } from '../cooking/Cutting.js';
+import { canCut } from '../cooking/CutProfiles.js';
+
+// 次のフレームまで待つ（裏のタブでは描画が止まるので、タイマーでも進める）
+const nextFrame = () => new Promise((r) => {
+  let done = false;
+  const go = () => { if (!done) { done = true; r(); } };
+  requestAnimationFrame(go);
+  setTimeout(go, 60);
+});
+
+/**
+ * ゲーム全体のまとめ役。
+ * 読み込み → キッチン構築 → 照明 → 反射の焼き込み → 開始 → 毎フレーム更新。
+ */
+export class Game {
+  constructor() {
+    this.ui = new UI();
+    this.quality = resolveQuality(this.ui.settings.quality);
+    this.canvas = document.getElementById('scene');
+    this.timer = new THREE.Timer();
+    this.started = false;
+  }
+
+  async init() {
+    const ui = this.ui;
+    ui.setProgress(0.02, '描画エンジンを起動しています…');
+    await nextFrame();
+
+    this.pipeline = new RenderPipeline(this.canvas, this.quality);
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b0a09);
+    this.camera = new THREE.PerspectiveCamera(65, 1, 0.05, 420);
+    this.scene.add(this.camera);
+
+    // ---- 質感（テクスチャ）の生成：全体の 0〜60% ----
+    const tex = await createTextureLibrary(this.quality, (r, label) => ui.setProgress(0.05 + r * 0.55, label));
+    const materials = createMaterials(tex, this.quality);
+
+    // ---- Blender で作った食材モデルの読み込み ----
+    ui.setProgress(0.6, '食材を準備しています…');
+    await preloadIngredientModels((r) => ui.setProgress(0.6 + r * 0.04, '食材を準備しています…'));
+
+    // ---- キッチンの組み立て ----
+    ui.setProgress(0.65, 'キッチンを組み立てています…');
+    await nextFrame();
+    this.kitchen = buildKitchen(materials);
+    this.scene.add(this.kitchen.root);
+    buildCityscape(this.scene, { windowX: -3.6, quality: this.quality });
+
+    ui.setProgress(0.78, '照明を設置しています…');
+    await nextFrame();
+    this.lighting = createLighting(this.scene, this.kitchen.lightSpec, this.quality);
+
+    // ---- プレイヤー・入力 ----
+    this.player = new PlayerController(this.camera, this.kitchen.colliders, this.kitchen.spawn);
+    this.player.sensitivityScale = ui.settings.sensitivity;
+    this.input = new Input({
+      canvas: this.canvas,
+      joystickZone: document.getElementById('joystick-zone'),
+      joystickBase: document.getElementById('joystick-base'),
+      joystickKnob: document.getElementById('joystick-knob'),
+      lookZone: document.getElementById('look-zone'),
+      actionButtons: document.querySelectorAll('#action-buttons .act'),
+      runButton: document.getElementById('btn-run'),
+    });
+    this.input.onTouchModeChange = (on) => ui.setTouchMode(on);
+    this.interaction = new InteractionSystem(this.camera, this.kitchen.interactables);
+
+    // ---- 食材（第2段階）：冷蔵庫の一覧から取り出し、持ち運んで置く ----
+    this.items = new ItemSystem(this);
+    this.ingredientUI = new IngredientUI({
+      onTake: (id) => this.items.takeFromFridge(id),
+      onClose: () => {},
+    });
+    this.items.onHeldChange = (item) => this.ingredientUI.setHeld(item);
+
+    // ---- 切る（第3段階）：包丁・まな板・切り方 ----
+    this.cutUI = new CutUI();
+    this.cutting = new Cutting(this, this.cutUI);
+    const toolChip = document.getElementById('tool-chip');
+    this.items.onToolChange = (tool) => { toolChip.hidden = !tool; };
+    this.cookBtn = document.querySelector('.act[data-action="cook"]');
+
+    // ---- 描画の準備・反射の焼き込み ----
+    ui.setProgress(0.86, '光の反射を計算しています…');
+    await nextFrame();
+    this.pipeline.setup(this.scene, this.camera);
+    this._onResize();
+    this.pipeline.requestShadowUpdate();
+    this.pipeline.renderer.render(this.scene, this.camera); // 影マップを作る
+    this._bakeEnvironment();
+
+    ui.setProgress(0.95, 'シェーダーを準備しています…');
+    await nextFrame();
+    try {
+      // 裏のタブでは終わらないことがあるので最大3秒で先へ進む
+      if (this.pipeline.renderer.compileAsync) {
+        await Promise.race([this.pipeline.renderer.compileAsync(this.scene, this.camera), new Promise((r) => setTimeout(r, 3000))]);
+      }
+    } catch { /* 非対応環境では初回描画時にコンパイルされる */ }
+    this.pipeline.render(0);
+
+    ui.setProgress(1, '');
+    const touch = isTouchDevice();
+    this.input.setTouchMode(touch);
+    ui.setTouchMode(touch);
+    ui.showStart(touch);
+
+    window.addEventListener('resize', () => this._onResize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this._onResize(), 200));
+    ui.onSettingsApply = (s) => { this.player.sensitivityScale = s.sensitivity; };
+
+    ui.el.startButton.addEventListener('click', () => this.start());
+
+    this.pipeline.renderer.setAnimationLoop(() => this._frame());
+  }
+
+  start() {
+    if (this.started) return;
+    this.started = true;
+    this.input.enabled = true;
+    this.ui.hideLoading();
+    this.ui.toast(this.input.touchMode ? '冷蔵庫に狙いを合わせて「持つ」で開け、食材を取り出してみましょう' : '冷蔵庫をクリックして開け、食材を取り出してみましょう', 4000);
+  }
+
+  /**
+   * キッチン自体をキューブマップに写して環境光・反射として使う（一度だけ）。
+   * 金属や大理石に周囲の照明が映り込み、間接光のような柔らかさも出る。
+   */
+  _bakeEnvironment() {
+    const r = this.pipeline.renderer;
+    const pmrem = new THREE.PMREMGenerator(r);
+    const pos = new THREE.Vector3(0, 1.5, 0.2);
+    let env = pmrem.fromScene(this.scene, 0.02, 0.05, 20, { size: this.quality.envSize, position: pos });
+    this.scene.environment = env.texture;
+    this.scene.environmentIntensity = 0.55;
+    // 2回目：1回目の反射を含めて撮り直す（簡易的な2回反射）
+    const env2 = pmrem.fromScene(this.scene, 0.02, 0.05, 20, { size: this.quality.envSize, position: pos });
+    this.scene.environment = env2.texture;
+    env.dispose();
+    pmrem.dispose();
+  }
+
+  _onResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    // 縦画面でも横方向の視野が狭くなりすぎないよう、横の視野角を基準にする
+    const hFov = aspect >= 1 ? 92 : 84;
+    const vFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(hFov) / 2) / aspect));
+    this.camera.fov = THREE.MathUtils.clamp(vFov, 50, 100);
+    this.camera.updateProjectionMatrix();
+    this.pipeline.resize(w, h);
+    this.ui.updateOrientationHint();
+  }
+
+  /** 冷蔵庫・詳細・設定などの画面を開いている間はゲーム操作を止める */
+  get modalOpen() {
+    return this.ui.settingsOpen || (this.ingredientUI && this.ingredientUI.isOpen)
+      || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy);
+  }
+
+  openFridgePanel() {
+    this.input.keys.clear();
+    this.ingredientUI.open();
+  }
+
+  _frame() {
+    this.timer.update();
+    const dt = Math.min(this.timer.getDelta(), 0.05);
+    if (this.started && !this.modalOpen) {
+      this.input.update();
+      this.player.update(dt, this.input);
+      const aim = this.input.aim;
+      const pcAim = !this.input.touchMode && aim.active;
+      if (pcAim) this.interaction.aim.set(aim.x, aim.y);
+      else this.interaction.aim.set(0, 0);
+      if (this.interaction.update(dt)) this.pipeline.requestShadowUpdate();
+      const moving = Math.hypot(this.input.move.x, this.input.move.y) > 0.1;
+      this.items.update(dt, this.interaction.aim, moving);
+      this.ui.setTarget(this._currentPrompt(), this.input.touchMode, pcAim ? aim : null);
+      for (const a of this.input.consumeActions()) this._handleAction(a);
+    } else if (this.started) {
+      this.input.consumeActions();
+      this.input.consumeLook();
+      if (this.cutting.busy) this.ui.setTarget(null, this.input.touchMode);
+    }
+    if (this.cutting) this.cutting.update(dt);
+    this.pipeline.render(dt);
+    if (this.pipeline.fps) this.ui.setFps(this.pipeline.fps, this.pipeline.pixelRatio);
+  }
+
+  /** 画面に出す「〇〇を△△」の案内 */
+  _currentPrompt() {
+    const cur = this.interaction.current;
+    const items = this.items;
+    const surfaceOk = !cur || cur.kind === 'food' || cur.kind === 'surface';
+    let p = cur;
+    if (cur && cur.kind === 'food' && cur.wantsCut) p = cur;
+    else if (items.held && items.aimSurface && surfaceOk) p = { name: items.held.name, prompt: `${items.aimSurface.name}に置く` };
+    else if (cur && cur.kind !== 'surface') p = cur;
+    else if (items.tool && items.aimSurface && surfaceOk) p = { name: '包丁', prompt: `${items.aimSurface.name}に置く` };
+    // スマホの「調理」ボタンを光らせる（切れる時）
+    if (this.cookBtn) this.cookBtn.classList.toggle('ready', !!(cur && cur.kind === 'food' && cur.wantsCut));
+    return p;
+  }
+
+  /**
+   * 操作の割り当て
+   *  use     … PC のクリック / E：開ける・持つ・置く（状況に応じて）
+   *  grab    … スマホ「持つ」/ F
+   *  place   … スマホ「置く」/ 右クリック / Q
+   *  inspect … スマホ「調べる」/ R：詳しく見る
+   *  cook    … スマホ「調理」（第3段階以降）
+   */
+  _handleAction(action) {
+    // 押した瞬間の狙いで判定し直す（直前に動いた時に古い対象を使わないように）
+    const aim = this.input.aim;
+    if (!this.input.touchMode && aim.active) this.interaction.aim.set(aim.x, aim.y);
+    else this.interaction.aim.set(0, 0);
+    this.camera.updateMatrixWorld();
+    this.interaction.refresh();
+    this.items.update(0, this.interaction.aim, false);
+    const cur = this.interaction.current;
+    const items = this.items;
+    const ui = this.ui;
+    const surfaceOk = !cur || cur.kind === 'food' || cur.kind === 'surface';
+    const canPlace = items.held && items.aimSurface && surfaceOk;
+    const isFood = cur && cur.kind === 'food';
+
+    switch (action) {
+      case 'use':
+      case 'grab':
+        // 包丁を持ってまな板の上の食材をクリック → 切る（スマホの「持つ」は持ち上げる）
+        if (action === 'use' && isFood && cur.wantsCut) { this.cutting.request(cur.item); return; }
+        if (canPlace) { items.placeHeld(); return; }
+        if (isFood) { items.pickUp(cur.item); return; }
+        if (cur && cur.kind !== 'surface') { cur.interact(this); return; }
+        if (items.tool && items.aimSurface && surfaceOk && action === 'use') { items.placeTool(); return; }
+        if (cur) { cur.interact(this); return; }
+        if (action === 'grab') ui.toast(items.held ? '置く場所に狙いを合わせてください' : '食材や包丁に狙いを合わせると持てます', 1600);
+        return;
+      case 'place':
+        if (!items.held && !items.tool) { ui.toast('何も持っていません。冷蔵庫から食材を取り出しましょう', 1800); return; }
+        if (items.held && cur && (cur === items.fridgeInterior || cur.kind === 'trash')) { cur.interact(this); return; }
+        if (items.held) items.placeHeld();
+        else items.placeTool();
+        return;
+      case 'inspect':
+        if (cur && cur.kind === 'food') { this.ingredientUI.showInfo(cur.item); return; }
+        if (cur) { cur.interact(this); return; }
+        if (items.held) { this.ingredientUI.showInfo(items.held); return; }
+        ui.toast(this.input.touchMode ? '照準を物に合わせると調べられます' : 'カーソルを物に合わせると調べられます', 1500);
+        return;
+      case 'cook':
+        if (isFood) {
+          if (!canCut(cur.item)) { ui.toast(`${cur.item.name}は切れません。焼く・煮るなどは第4段階で追加します`, 2200); return; }
+          this.cutting.request(cur.item);
+          return;
+        }
+        if (items.held && !items.tool) { ui.toast('食材をまな板に置いて、包丁を持つと切れます', 2200); return; }
+        ui.toast(items.tool ? 'まな板の上の食材に狙いを合わせてください' : 'まな板の右にある包丁を持つと、食材を切れます', 2000);
+        return;
+      default:
+    }
+  }
+}

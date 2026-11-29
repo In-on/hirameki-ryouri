@@ -1,0 +1,28 @@
+{
+ "models": [
+  "bacon",
+  "beef",
+  "bread",
+  "butter",
+  "cabbage",
+  "carrot",
+  "cheese",
+  "chicken",
+  "egg",
+  "garlic",
+  "greenpepper",
+  "mushroom",
+  "negi",
+  "octopus",
+  "onion",
+  "pasta",
+  "pork",
+  "potato",
+  "salmon",
+  "sausage",
+  "shrimp",
+  "squid",
+  "tomato",
+  "tuna"
+ ]
+}

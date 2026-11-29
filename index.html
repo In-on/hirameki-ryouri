@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1a1410" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>閃き料理 — 3D料理シミュレーター</title>
+    <link rel="stylesheet" href="./src/ui/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- 読み込み画面 / タイトル -->
+      <div id="loading" class="overlay">
+        <div class="title-card">
+          <h1>閃き料理</h1>
+          <p class="subtitle">3D Cooking Laboratory</p>
+          <div class="progress"><div id="progress-bar"></div></div>
+          <p id="progress-text">キッチンを準備しています…</p>
+          <button id="start-button" class="primary" hidden>キッチンに入る</button>
+          <p class="hint" id="start-hint"></p>
+        </div>
+      </div>
+
+      <!-- HUD -->
+      <div id="hud" hidden>
+        <div id="crosshair"></div>
+        <div id="prompt" hidden></div>
+        <div id="toast" hidden></div>
+
+        <div id="top-bar">
+          <button id="btn-settings" class="icon-btn" aria-label="設定">⚙</button>
+        </div>
+
+        <!-- スマホ操作 -->
+        <div id="touch-controls" hidden>
+          <div id="joystick-zone"><div id="joystick-base"><div id="joystick-knob"></div></div></div>
+          <div id="look-zone"></div>
+          <div id="action-buttons">
+            <button data-action="inspect" class="act">調べる</button>
+            <button data-action="grab" class="act">持つ</button>
+            <button data-action="place" class="act">置く</button>
+            <button data-action="cook" class="act">調理</button>
+          </div>
+          <button id="btn-run" class="run-btn" aria-pressed="false">走る</button>
+        </div>
+
+        <div id="held-card" hidden></div>
+        <div id="tool-chip" hidden>包丁を持っています</div>
+
+        <div id="pc-help" hidden>
+          <span><b>WASD</b> 移動</span><span><b>ドラッグ</b> 見回す</span><span><b>Shift</b> 走る</span
+          ><span><b>クリック / E</b> 開ける・持つ・置く</span><span><b>C</b> 切る</span><span><b>R</b> 詳しく</span><span><b>右クリック / Q</b> 置く</span>
+        </div>
+      </div>
+
+      <!-- 冷蔵庫の食材一覧 -->
+      <div id="fridge-panel" class="overlay sheet" hidden>
+        <div class="sheet-body">
+          <header>
+            <h2>冷蔵庫</h2>
+            <button id="fridge-close" class="icon-btn" aria-label="閉じる">✕</button>
+          </header>
+          <nav id="fridge-tabs"></nav>
+          <div class="sheet-main">
+            <div id="fridge-grid"></div>
+            <aside>
+              <div id="fridge-detail"></div>
+              <button id="fridge-take" class="primary" disabled>取り出す</button>
+            </aside>
+          </div>
+        </div>
+      </div>
+
+      <!-- 食材の詳細 -->
+      <div id="info-panel" class="overlay" hidden>
+        <div class="panel info">
+          <div id="info-body"></div>
+          <div class="buttons"><button id="info-close">閉じる</button></div>
+        </div>
+      </div>
+
+      <!-- 設定 -->
+      <div id="settings" class="overlay" hidden>
+        <div class="panel">
+          <h2>設定</h2>
+          <label>画質
+            <select id="quality-select">
+              <option value="auto">自動</option>
+              <option value="low">低（軽い）</option>
+              <option value="medium">中</option>
+              <option value="high">高（きれい）</option>
+            </select>
+          </label>
+          <label>視点感度
+            <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1" />
+          </label>
+          <label class="row"><input id="show-fps" type="checkbox" /> FPS を表示</label>
+          <p class="note">画質の変更はページを再読み込みすると反映されます。</p>
+          <div class="buttons">
+            <button id="settings-apply" class="primary">適用</button>
+            <button id="settings-close">閉じる</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="fps" hidden></div>
+      <div id="rotate-hint" hidden>端末を横向きにすると遊びやすくなります</div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
