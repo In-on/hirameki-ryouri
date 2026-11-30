@@ -116,6 +116,8 @@ export function createMaterials(tex, quality) {
     // 発光
     led: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffd2a0, emissiveIntensity: 6 }),
     downlight: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xfff0dc, emissiveIntensity: 9 }),
+    // ダイニングのペンダント照明：乳白ガラスがやわらかく光る（まぶしすぎないよう控えめ）
+    pendantGlass: new THREE.MeshStandardMaterial({ color: 0xefe6d6, roughness: 0.35, emissive: 0xffd6a0, emissiveIntensity: 0.9 }),
     indicator: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff5522, emissiveIntensity: 3 }),
     shelfLed: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffc890, emissiveIntensity: 4 }),
 

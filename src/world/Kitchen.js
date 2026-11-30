@@ -134,7 +134,7 @@ export function buildKitchen(M) {
   floorPlant(ctx, 3.2, 4.6);
   b.push(ROOM.x1, 1.55, 3.0, -Math.PI / 2); painting(ctx, 0.62, 0.46); b.pop();
 
-  b.build(root, { noShadow: ['led', 'downlight', 'shelfLed', 'indicator', 'leaf', 'windowGlass', 'jarGlass'] });
+  b.build(root, { noShadow: ['led', 'downlight', 'pendantGlass', 'shelfLed', 'indicator', 'leaf', 'windowGlass', 'jarGlass'] });
 
   return {
     root,

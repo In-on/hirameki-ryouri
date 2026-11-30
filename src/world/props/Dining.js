@@ -32,7 +32,7 @@ function pendant(b, ceilingY, drop) {
   b.cylinder('brass', 0.06, 0.06, 0.02, 0, ceilingY - 0.01, 0, { segments: 20, uv: false });
   b.cylinder('darkMetal', 0.004, 0.004, drop - 0.12, 0, ceilingY - (drop - 0.12) / 2, 0, { segments: 6, uv: false });
   b.cylinder('brass', 0.03, 0.045, 0.06, 0, y + 0.12, 0, { segments: 20, uv: false });
-  b.add('downlight', new THREE.SphereGeometry(0.11, 24, 16), 0, y, 0, { uv: false });
+  b.add('pendantGlass', new THREE.SphereGeometry(0.11, 24, 16), 0, y, 0, { uv: false });
 }
 
 /**
