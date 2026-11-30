@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CUT_MAP, CUT_PROFILES, cutOptions, pieceCountLabel } from './CutProfiles.js';
 import { buildCutModel } from './CutModels.js';
-import { chopSound } from '../audio/Sfx.js';
+import { chopSound, sfx } from '../audio/Sfx.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 
@@ -11,6 +11,16 @@ const Y = new THREE.Vector3(0, 1, 0);
  * 2. 包丁がまな板の上で上下に動き、トントンと切っていく（約1.3秒）
  * 3. 食材が「切った後のモデル」（1切れずつ別の物体）に置き換わる
  */
+/** 1切れの厚さ（m）の目安。加熱で中心まで火が通る速さに使う */
+function pieceSize(cutId, prof, weight, count) {
+  if (cutId === 'mince') return 0.004;
+  if (cutId === 'julienne') return prof.kind === 'slab' ? 0.005 : 0.003;
+  if (cutId === 'slice') return prof.kind === 'slab' ? (prof.sliceT || 0.005) : 0.003;
+  if (cutId === 'ring') return prof.ringT || 0.008;
+  if (prof.kind === 'hollow') return 0.005;
+  return Math.cbrt((weight / Math.max(1, count)) * 1e-6) * 0.85; // 一口大・乱切り
+}
+
 export class Cutting {
   constructor(game, cutUI) {
     this.game = game;
@@ -31,7 +41,7 @@ export class Cutting {
     const opts = cutOptions(item);
     if (!opts.some((o) => o.ok)) { g.ui.toast(opts.find((o) => o.reason)?.reason ?? 'これ以上は切れません'); return; }
     g.input.keys.clear();
-    this.ui.open(item, opts, (cutId) => this.start(item, cutId));
+    this.ui.open(item, opts, (cutId) => { sfx('confirm'); this.start(item, cutId); });
   }
 
   start(item, cutId) {
@@ -117,6 +127,7 @@ export class Cutting {
     const g = this.game;
     const item = a.item;
     const cut = CUT_MAP[a.cutId];
+    const prof = CUT_PROFILES[item.ingredient.id];
     item.weight = a.weight;
     item.cut = {
       style: a.cutId,
@@ -124,6 +135,7 @@ export class Cutting {
       pieceCount: a.model.pieceCount,
       estCount: a.model.estCount,
       weights: a.model.weights,
+      pieceSize: pieceSize(a.cutId, prof, a.weight, a.model.pieceCount),
     };
     g.items.replaceObject(item, a.model.object);
     a.model.object.scale.set(0.55, 1, 0.55);

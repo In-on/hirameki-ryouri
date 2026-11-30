@@ -37,7 +37,7 @@ function boardTexture() {
   return t;
 }
 
-export const BOARD = { w: 0.44, d: 0.27, h: 0.024 };
+export const BOARD = { w: 0.52, d: 0.33, h: 0.026 };
 
 /**
  * まな板を作業台の上に置く（ワールド座標の中心 x, z と、作業台の高さ y）。

@@ -429,6 +429,10 @@ function mergeByMaterial(g) {
 // tools/blender/build-models.bat で作り直せる。無い食材は上のコード製モデルを使う。
 // ---------------------------------------------------------------------------
 const glbCache = new Map();
+const photos = new Map(); // 食材ID → Blender で描いた写真の URL
+
+/** 一覧・詳細に使う写真（無ければ null。その時は 3D モデルから画像を作る） */
+export function ingredientPhoto(id) { return photos.get(id) ?? null; }
 
 /** 起動時に一度だけ読み込む。失敗した物はコード製モデルのまま */
 export async function preloadIngredientModels(onProgress) {
@@ -436,7 +440,11 @@ export async function preloadIngredientModels(onProgress) {
   let list = [];
   try {
     const r = await fetch(`${base}manifest.json`, { cache: 'no-cache' });
-    if (r.ok) list = (await r.json()).models || [];
+    if (r.ok) {
+      const j = await r.json();
+      list = j.models || [];
+      for (const id of j.photos || []) photos.set(id, `${import.meta.env.BASE_URL}images/ingredients/${id}.webp`);
+    }
   } catch { /* 一覧が無ければコード製モデルだけで動く */ }
   if (!list.length) return;
   const loader = new GLTFLoader();

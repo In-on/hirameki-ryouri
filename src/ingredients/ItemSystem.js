@@ -4,6 +4,9 @@ import { createIngredientModel } from './IngredientModels.js';
 import { Interactable, hitBox } from '../interaction/Interactable.js';
 import { Knife } from '../cooking/Tools.js';
 import { canCut } from '../cooking/CutProfiles.js';
+import { sfx } from '../audio/Sfx.js';
+import { applyCookLook, cookState } from '../cooking/Heating.js';
+import { STATES } from '../data/ingredients.js';
 
 let nextUid = 1;
 
@@ -22,6 +25,8 @@ export class FoodItem {
     this.object.userData.foodItem = this;
     this.interactable = null;
     this.surface = null;   // 置いてある面（まな板なら surface.board が true）
+    this.cookware = null;  // 入っているフライパン・鍋（第4段階）
+    this.cook = null;      // 加熱の記録（Heating.js）
     this.cut = null;       // 切った後：{ style, name, pieceCount, estCount, weights }
   }
 
@@ -42,8 +47,9 @@ class FoodInteractable extends Interactable {
 
   get prompt() {
     const sys = this.system;
+    if (this.item.cookware) return `取り出す（${STATES[this.item.state] ?? this.item.state}）`;
     if (sys.tool && canCut(this.item)) return this.item.onBoard ? '切る' : '持つ（まな板に置くと切れます）';
-    return sys.held ? '持つ（手がふさがっています）' : '持つ';
+    return '持つ';
   }
 
   /** 包丁を持っていて、まな板の上の切れる食材なら true */
@@ -57,7 +63,8 @@ class FoodInteractable extends Interactable {
 
 /**
  * 食材と道具を「持つ・運ぶ・置く・戻す・捨てる」を管理する。
- * ・食材は1つ、道具（包丁）は1つ、同時に持てる（包丁＝右手、食材＝左手）
+ * ・食材は何個でも持てる（最後に持った物が一番上。置く・戻す・捨てるは一番上から）
+ * ・道具（包丁）は1つ。食材と同時に持てる（包丁＝右手、食材＝左手）
  * ・置ける場所はカウンター・アイランド・木の作業台・まな板・食器棚の天板
  */
 export class ItemSystem {
@@ -66,7 +73,7 @@ export class ItemSystem {
     this.scene = game.scene;
     this.camera = game.camera;
     this.interaction = game.interaction;
-    this.held = null;      // 手に持っている食材
+    this.stack = [];       // 手に持っている食材（最後が一番上）
     this.tool = null;      // 手に持っている道具（今は包丁のみ）
     this.placed = [];
     this.placedTools = [];
@@ -110,6 +117,17 @@ export class ItemSystem {
     if (ks) this._putTool(this.knife, ks.position.clone(), ks.yaw);
   }
 
+  /** 手に持っている一番上の食材 */
+  get held() { return this.stack[this.stack.length - 1] ?? null; }
+
+  /** 一番上の食材を手から外す */
+  _popHeld() {
+    const item = this.stack.pop();
+    if (item) item.object.removeFromParent();
+    this._showHand();
+    return item;
+  }
+
   /** 置ける面を追加する */
   addSurface(s) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s.x1 - s.x0, s.z1 - s.z0), this._surfaceMat);
@@ -126,22 +144,22 @@ export class ItemSystem {
     const sys = this;
     const fridge = this.game.kitchen.fridge;
     const doors = fridge.doors;
-    // 扉が開いたら食材一覧を出す
+    // 扉を開けただけでは一覧を出さない。中を調べると選べる（初回だけ案内）
     doors[0].onToggle = (open) => {
-      if (open && !sys.held) sys.game.openFridgePanel();
+      if (open && !sys._toldFridge) {
+        sys._toldFridge = true;
+        sys.game.ui.toast(sys.game.input.touchMode ? '冷蔵庫の中に照準を合わせて「持つ」で食材を選べます' : '冷蔵庫の中をクリックすると食材を選べます', 3200);
+      }
     };
     doors[1].onToggle = doors[0].onToggle;
 
     class FridgeInterior extends Interactable {
-      get prompt() { return sys.held ? `${sys.held.name}を戻す` : '食材を選ぶ'; }
+      get prompt() { return sys.held ? `調べる（食材を選ぶ／置く＝${sys.held.name}を戻す）` : '調べる（食材を選ぶ）'; }
       get enabled() { return doors[0].isOpen; }
       set enabled(v) { /* 扉の状態で決まる */ }
-      interact() {
-        if (sys.held) sys.returnToFridge();
-        else sys.game.openFridgePanel();
-      }
+      interact() { sys.game.openFridgePanel(); }
     }
-    this.fridgeInterior = new FridgeInterior({ name: '冷蔵庫', hitMeshes: [fridge.interiorHit] });
+    this.fridgeInterior = new FridgeInterior({ name: '冷蔵庫の中', hitMeshes: [fridge.interiorHit] });
     this.interaction.add(this.fridgeInterior);
 
     const trash = this.interaction.interactables.find((i) => i.kind === 'trash');
@@ -156,45 +174,39 @@ export class ItemSystem {
   }
 
   // ---------------------------------------------------------------- 食材
-  /** 冷蔵庫から取り出す */
+  /** 冷蔵庫から取り出す（何個でも持てる） */
   takeFromFridge(id) {
-    if (this.held) {
-      const prev = this.held.name;
-      this._disposeItem(this.held);
-      this.held = null;
-      this.game.ui.toast(`${prev}を冷蔵庫に戻して、${INGREDIENT_MAP[id].name}を取り出しました`);
-    } else {
-      this.game.ui.toast(`${INGREDIENT_MAP[id].name}を取り出しました。作業台やまな板に置けます`);
-    }
     this._hold(new FoodItem(id));
+    const n = this.stack.length;
+    this.game.ui.toast(n > 1 ? `${INGREDIENT_MAP[id].name}を取り出しました（手に${n}個）` : `${INGREDIENT_MAP[id].name}を取り出しました。作業台やまな板に置けます`, 2000);
+    sfx('take');
   }
 
   returnToFridge() {
     if (!this.held) return;
-    const name = this.held.name;
-    this._disposeItem(this.held);
-    this.held = null;
+    const item = this._popHeld();
+    this._disposeItem(item);
     this._notify();
-    this.game.ui.toast(`${name}を冷蔵庫に戻しました`);
+    this.game.ui.toast(`${item.name}を冷蔵庫に戻しました`);
+    sfx('take');
   }
 
   discard() {
     if (!this.held) return;
-    const name = this.held.name;
-    this._disposeItem(this.held);
-    this.held = null;
+    const item = this._popHeld();
+    this._disposeItem(item);
     this._notify();
-    this.game.ui.toast(`${name}を捨てました`);
+    this.game.ui.toast(`${item.name}を捨てました`);
+    sfx('trash');
   }
 
   pickUp(item) {
-    if (this.held) {
-      this.game.ui.toast('手がふさがっています。持っている食材を先に置いてください');
-      return;
-    }
+    sfx('pick');
+    if (item.cookware) { item.cookware.removeItem(item); item.cookware = null; }
     this.placed = this.placed.filter((p) => p !== item);
     if (item.interactable) {
       this.interaction.remove(item.interactable);
+      for (const h of item.interactable.hitMeshes) h.removeFromParent(); // 古い当たり判定の箱を残さない
       item.interactable = null;
     }
     this._hold(item);
@@ -208,11 +220,10 @@ export class ItemSystem {
       this.game.ui.toast('置きたい場所（作業台・まな板・カウンター）に狙いを合わせてください');
       return false;
     }
-    const item = this.held;
+    const item = this._popHeld();
     const s = this.aimSurface;
-    const p = this._placePoint(item.object, s);
-    this.hand.remove(item.object);
     item.object.scale.setScalar(1);
+    const p = this._placePoint(item.object, s);
     item.object.position.copy(p);
     // プレイヤーの向きに合わせて自然に置く
     item.object.rotation.set(0, this.game.player.yaw + Math.PI, 0);
@@ -222,11 +233,42 @@ export class ItemSystem {
     item.interactable = new FoodInteractable(item, this);
     this.interaction.add(item.interactable);
     this.placed.push(item);
-    this.held = null;
+    if (item.cook) { item.state = cookState(item, false); applyCookLook(item); }
     this._notify();
     this.game.pipeline.requestShadowUpdate();
+    sfx(s.board ? 'placeBoard' : 'place');
     if (s.board && this.tool && canCut(item)) {
       this.game.ui.toast(this.game.input.touchMode ? `${item.name}を狙って「調理」で切れます` : `${item.name}をクリックすると切れます`, 2400);
+    }
+    return true;
+  }
+
+  /** 持っている食材をフライパン・鍋に入れる */
+  putIntoCookware(cw) {
+    const top = this.held;
+    if (!top) return false;
+    if (top.ingredient.category === 'seasoning') {
+      this.game.ui.toast('調味料を入れるのは第5段階で追加します', 1800);
+      return false;
+    }
+    const item = this._popHeld();
+    item.object.scale.setScalar(1);
+    item.object.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    item.object.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    cw.placeItem(item);
+    this.scene.add(item.object);
+    item.surface = null;
+    item.cookware = cw;
+    if (item.cook) applyCookLook(item);
+    item.interactable = new FoodInteractable(item, this);
+    this.interaction.add(item.interactable);
+    this.placed.push(item);
+    this._notify();
+    this.game.pipeline.requestShadowUpdate();
+    sfx(cw.liquid === 'water' || cw.liquid === 'deepOil' ? 'take' : 'place');
+    if (!this._toldHeat && cw.heat === 0) {
+      this._toldHeat = true;
+      this.game.ui.toast(`${cw.name}を狙って「${this.game.input.touchMode ? '調理' : 'クリック'}」すると火を付けられます`, 3000);
     }
     return true;
   }
@@ -271,19 +313,29 @@ export class ItemSystem {
   }
 
   _hold(item) {
-    this.held = item;
     item.surface = null;
-    const o = item.object;
-    o.removeFromParent();
-    const size = o.userData.size;
-    const maxDim = Math.max(size.x, size.y, size.z);
-    const s = Math.min(1, 0.15 / maxDim);
-    o.scale.setScalar(s);
-    o.position.set(0, -(o.userData.bottom || 0) * s - size.y * s * 0.5, 0);
-    o.rotation.set(0.35, -0.5, 0);
-    o.traverse((c) => { c.castShadow = false; });
-    this.hand.add(o);
+    item.object.removeFromParent();
+    item.object.traverse((c) => { c.castShadow = false; });
+    this.stack.push(item);
+    this._showHand();
     this._notify();
+  }
+
+  /** 手元の見た目：一番上の食材を大きめに、その下の2個を少し後ろに重ねて見せる */
+  _showHand() {
+    for (const it of this.stack) if (it.object.parent === this.hand) this.hand.remove(it.object);
+    const shown = this.stack.slice(-3).reverse(); // [一番上, 2番目, 3番目]
+    shown.forEach((it, i) => {
+      const o = it.object;
+      const size = o.userData.size;
+      const maxDim = Math.max(size.x, size.y, size.z);
+      // 手元で見やすい大きさ（実物より大きめに見える。置くと実寸に戻る）
+      const s = Math.min(2.2, 0.21 / maxDim) * (i === 0 ? 1 : 0.8);
+      o.scale.setScalar(s);
+      o.position.set(i * 0.05, -(o.userData.bottom || 0) * s - size.y * s * 0.5 - i * 0.035, -i * 0.06);
+      o.rotation.set(0.35, -0.5 + i * 0.4, 0);
+      this.hand.add(o);
+    });
   }
 
   _disposeItem(item) {
@@ -292,7 +344,7 @@ export class ItemSystem {
   }
 
   _notify() {
-    if (this.onHeldChange) this.onHeldChange(this.held);
+    if (this.onHeldChange) this.onHeldChange(this.held, this.stack.length);
   }
 
   /**
@@ -323,6 +375,7 @@ export class ItemSystem {
     if (tool.interactable) { this.interaction.remove(tool.interactable); tool.interactable = null; }
     this._attachToolToHand(tool);
     this.tool = tool;
+    sfx('knife');
     this._handBaseX = -0.2;
     this._notifyTool();
     this.game.pipeline.requestShadowUpdate();
@@ -355,6 +408,7 @@ export class ItemSystem {
     tool.object.scale.setScalar(1);
     const p = this._placePoint(tool.object, this.aimSurface);
     this._putTool(tool, p, this.game.player.yaw + Math.PI / 2);
+    sfx('placeBoard');
     this.tool = null;
     this._handBaseX = 0.2;
     this._notifyTool();
@@ -385,6 +439,11 @@ export class ItemSystem {
     const amp = moving ? 0.008 : 0.003;
     this.hand.position.set(this._handBaseX + Math.cos(this._sway * 0.5) * amp, -0.2 + Math.sin(this._sway) * amp, -0.42);
     this.toolHand.position.set(0.21 + Math.cos(this._sway * 0.5 + 1) * amp, -0.22 + Math.sin(this._sway + 1) * amp, -0.5);
+
+    // 冷蔵庫の中身は扉が開いている時だけ表示
+    const fr = this.game.kitchen.fridge;
+    const open = fr.doors.some((d) => d.angle > 0.01);
+    if (fr.showContents && open !== fr.contentsVisible()) fr.showContents(open);
 
     // 置き場所の判定（何か持っている時だけ）
     this.aimSurface = null;

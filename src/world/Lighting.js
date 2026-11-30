@@ -63,8 +63,8 @@ export function createLighting(scene, spec, quality) {
   const H2 = ROOM.recessCeiling - 0.02;
   const H = ROOM.ceiling - 0.02;
   // アイランドの上（影あり：調理する場所なので重要）。強すぎると白い食材（鶏肉・玉ねぎの断面）が白飛びする
-  spot(new THREE.Vector3(-0.55, H2, -1.0), new THREE.Vector3(-0.4, 0, -0.9), { intensity: 5, shadow: true });
-  spot(new THREE.Vector3(0.55, H2, 0.1), new THREE.Vector3(0.4, 0, 0.0), { intensity: 5.5, shadow: true });
+  spot(new THREE.Vector3(-0.4, H2, -1.25), new THREE.Vector3(-0.2, 0, -1.35), { intensity: 5, shadow: true });   // IHコンロ
+  spot(new THREE.Vector3(0.3, H2, 0.7), new THREE.Vector3(0.0, 0, 0.45), { intensity: 5.5, shadow: true });     // 作業台・まな板
   // 窓際（以前のテーブルの位置）
   spot(new THREE.Vector3(-2.0, H, 2.7), new THREE.Vector3(-2.05, 0, 2.7), { intensity: 10, angle: 0.7 });
   if (quality.extraSpots) {

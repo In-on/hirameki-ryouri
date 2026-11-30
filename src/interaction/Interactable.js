@@ -52,6 +52,7 @@ export class HingedDoor extends Interactable {
   interact(game) {
     this.setOpen(!this.isOpen);
     for (const d of this.linked) d.setOpen(this.isOpen);
+    if (HingedDoor.onSound) HingedDoor.onSound(this.isOpen);
     if (this.onToggle) this.onToggle(this.isOpen, game);
   }
 
@@ -93,3 +94,6 @@ export function hitBox(parent, w, h, d, x, y, z) {
   parent.add(m);
   return m;
 }
+
+/** 扉を開け閉めした時に鳴らす音（Game が設定する） */
+HingedDoor.onSound = null;

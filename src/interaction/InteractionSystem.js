@@ -38,10 +38,14 @@ export class InteractionSystem {
     const hits = this.raycaster.intersectObjects(this.hitMeshes, false);
     const ok = hits.filter((h) => h.object.userData.interactable?.enabled);
     let hit = ok[0] ?? null;
-    // 作業台などの「面」は優先度を下げる：すぐ奥（上に乗っている物）があればそちらを選ぶ
-    if (hit && hit.object.userData.interactable.kind === 'surface') {
-      const onTop = ok.find((h) => h.object.userData.interactable.kind !== 'surface' && h.distance - hit.distance < 0.35);
-      if (onTop) hit = onTop;
+    // 優先順位：食材・包丁など ＞ フライパン・鍋 ＞ 作業台などの「面」。
+    // すぐ奥（0.35m 以内）に優先度の高い物があればそちらを選ぶ（上に乗っている・中に入っている物）
+    const rank = (h) => ({ surface: 2, cookware: 1 }[h.object.userData.interactable.kind] ?? 0);
+    if (hit) {
+      for (const h of ok) {
+        if (h.distance - ok[0].distance >= 0.35) break;
+        if (rank(h) < rank(hit)) hit = h;
+      }
     }
     this.current = hit ? hit.object.userData.interactable : null;
   }

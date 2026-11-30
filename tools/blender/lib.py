@@ -458,6 +458,131 @@ def bake_and_replace(ob, ident, tmp_dir, size=512):
         p.material_index = 0
 
 
+def render_photo(ob, path, size=512, samples=96, sss=0.05, turn=0.0):
+    """
+    食材一覧に使う「写真」を Cycles で描く（光の反射・半透明感・ぼけを計算）。
+    手続き的な質感（焼き込む前の細かい模様）のまま描くので、ゲーム中のモデルより精細。
+    背景は透明。下に柔らかい影だけ残す。
+    """
+    sc = bpy.context.scene
+    me = ob.data
+    # 細長い物（ネギ・イカなど）は画面の横方向にそろえて大きく写す（写真の後で元に戻す）
+    xs0 = [v.co.x for v in me.vertices]
+    ys0 = [v.co.y for v in me.vertices]
+    long_turn = turn
+    if (max(xs0) - min(xs0)) > 2.2 * (max(ys0) - min(ys0)):
+        long_turn = math.atan2(0.55, 0.85)
+    if long_turn:
+        ob.rotation_euler.z += long_turn
+        bpy.context.view_layer.update()
+    xs = [ob.matrix_world @ v.co for v in me.vertices]
+    mn = Vector((min(p.x for p in xs), min(p.y for p in xs), min(p.z for p in xs)))
+    mx = Vector((max(p.x for p in xs), max(p.y for p in xs), max(p.z for p in xs)))
+    center = (mn + mx) / 2
+    ext = mx - mn
+    # 細長い物は対角線ではなく長辺で合わせる（小さく写りすぎないように）
+    radius = max((ext.length / 2) if (not long_turn or turn) else max(ext.x, ext.y) * 0.42, 0.02)
+
+    # 半透明感（肉・野菜は光が少し中に入る）。写真のためだけに一時的に付ける
+    saved = []
+    for m in me.materials:
+        b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        if b is None:
+            continue
+        for name in ('Subsurface Weight', 'Subsurface'):
+            if name in b.inputs:
+                saved.append((b.inputs[name], b.inputs[name].default_value))
+                b.inputs[name].default_value = sss
+                break
+        if 'Subsurface Radius' in b.inputs:
+            b.inputs['Subsurface Radius'].default_value = (0.004, 0.002, 0.0012)
+
+    # 影を受ける床（影だけ写る）
+    bpy.ops.mesh.primitive_plane_add(size=radius * 12, location=(center.x, center.y, mn.z))
+    floor = bpy.context.active_object
+    try:
+        floor.is_shadow_catcher = True
+    except Exception:
+        pass
+
+    # カメラ：斜め上から（料理写真の定番の角度）、中望遠
+    cam_data = bpy.data.cameras.new('cam')
+    cam_data.lens = 85
+    cam = bpy.data.objects.new('cam', cam_data)
+    sc.collection.objects.link(cam)
+    d = radius / math.tan(math.atan(18 / 85)) * 1.2
+    dirv = Vector((0.55, -0.85, 0.62)).normalized()
+    cam.location = center + dirv * d
+    cam.rotation_euler = (center - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    cam_data.dof.use_dof = True
+    cam_data.dof.focus_distance = d
+    cam_data.dof.aperture_fstop = 5.6
+    sc.camera = cam
+
+    # 照明：暖かい主光（大きな面光源で柔らかく）、弱い補助光、後ろからの輪郭光
+    def area(name, loc, power, size, color):
+        L = bpy.data.lights.new(name, 'AREA')
+        L.energy = power
+        L.size = size
+        L.color = color
+        o = bpy.data.objects.new(name, L)
+        sc.collection.objects.link(o)
+        o.location = loc
+        o.rotation_euler = (center - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+        return o
+    k = (d / 0.6) ** 2
+    area('key', center + Vector((0.9, -0.5, 0.9)) * d, 3.2 * k, d * 0.9, (1.0, 0.9, 0.78))
+    area('fill', center + Vector((-1.0, -0.6, 0.4)) * d, 0.6 * k, d * 1.2, (0.85, 0.9, 1.0))
+    area('rim', center + Vector((-0.3, 1.0, 0.8)) * d, 3.0 * k, d * 0.6, (1.0, 0.95, 0.9))
+
+    # 周りの環境（反射に写る暖かい部屋の色）
+    world = bpy.data.worlds.new('w')
+    sc.world = world
+    try:
+        world.use_nodes = True
+    except Exception:
+        pass
+    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
+    bg.inputs['Color'].default_value = (0.32, 0.26, 0.21, 1)
+    bg.inputs['Strength'].default_value = 0.25
+
+    r = sc.render
+    r.resolution_x = r.resolution_y = size
+    r.resolution_percentage = 100
+    r.film_transparent = True
+    sc.cycles.samples = samples
+    try:
+        sc.cycles.use_denoising = True
+    except Exception:
+        pass
+    try:
+        sc.view_settings.view_transform = 'AgX'
+        sc.view_settings.look = 'AgX - Medium High Contrast'
+    except Exception:
+        pass
+    r.image_settings.file_format = 'WEBP'
+    r.image_settings.color_mode = 'RGBA'
+    r.image_settings.quality = 88
+    r.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+    # 後片付け（焼き込み・書き出しに影響しないように）
+    for sock, v in saved:
+        sock.default_value = v
+    for o in list(sc.collection.objects):
+        if o is not ob:
+            bpy.data.objects.remove(o, do_unlink=True)
+    sc.cycles.samples = 2
+    try:
+        sc.cycles.use_denoising = False
+    except Exception:
+        pass
+    r.film_transparent = False
+    if long_turn:
+        ob.rotation_euler.z -= long_turn
+        bpy.context.view_layer.update()
+
+
 def export_glb(ob, path):
     set_active(ob)
     kw = dict(filepath=path, export_format='GLB', use_selection=True, export_apply=True,

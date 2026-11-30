@@ -3,7 +3,7 @@ import { Batcher } from './Batcher.js';
 import { baseRun, upperRun, tallPantry, island, DIM } from './props/Cabinetry.js';
 import { fridge, oven, coffeeMachine } from './props/Appliances.js';
 import {
-  spiceRack, counterItems, dishShelving, trashCan, vaseBranches, floorPlant, painting, bigWindow, exitDoor,
+  spiceRack, counterItems, dishShelving, trashCan, floorPlant, painting, bigWindow, exitDoor,
 } from './props/Decor.js';
 import { Inspectable, hitBox } from '../interaction/Interactable.js';
 import { rng } from '../materials/noise.js';
@@ -110,24 +110,26 @@ export function buildKitchen(M) {
   brickFeature(ctx);
 
   // ---------------- アイランド ----------------
-  const isl = island(ctx, 0, -0.4, 1.9, 2.6);
-  oven(ctx, isl.ovenFront, isl.ovenWidth, isl.bodyH);
-  b.push(0, DIM.counterTop + 0.0, -1.52); vaseBranches(ctx); b.pop();
+  // 向きを逆にして、木の作業台とまな板を冷蔵庫側（+z）に向ける。IH とオーブンはレンガの壁側
+  const isl = island(ctx, 0, -0.4, 1.9, 2.6, Math.PI);
+  oven(ctx, isl.ovenFront, isl.ovenWidth, isl.bodyH, isl.ovenRot);
   const ih = new Inspectable({
-    name: 'IHコンロ', description: '2口のIHコンロ。第4段階でフライパンや鍋を加熱できるようになります。',
+    name: 'IHコンロ', description: 'IHコンロ。フライパンと鍋がのっています。フライパンや鍋を狙って「調理」で火加減を変えられます。',
     hitMeshes: [hitBox(root, 0.74, 0.04, 0.52, isl.cooktop.x, isl.cooktop.y, isl.cooktop.z)],
   });
   const table = new Inspectable({
     name: '作業台', description: '木の作業台。まな板の上に食材を置き、包丁を持って「切る」と切れます。',
-    hitMeshes: [hitBox(root, 1.5, 0.04, 1.05, isl.board.x, isl.board.y, isl.board.z)],
+    hitMeshes: [hitBox(root, isl.boardSize.w, 0.04, isl.boardSize.d, isl.board.x, isl.board.y, isl.board.z)],
   });
   // 物を持っている時は、狙っても「置く」を優先する面
   ih.kind = 'surface';
   table.kind = 'surface';
   interactables.push(ih, table);
   // まな板（第3段階）。包丁はその右に置く（ItemSystem が作る）
-  const cutting = buildCuttingBoard(root, surfaces, isl.board.x - 0.12, isl.board.y, isl.board.z + 0.02);
-  const knifeSpot = { position: new THREE.Vector3(isl.board.x + 0.24, isl.board.y, isl.board.z + 0.02), yaw: Math.PI / 2 };
+  // まな板は作業台の手前の縁近く（立って切る位置の目の前）。包丁はその右
+  const boardZ = isl.tableFront.z - 0.24;
+  const cutting = buildCuttingBoard(root, surfaces, isl.board.x - 0.06, isl.board.y, boardZ);
+  const knifeSpot = { position: new THREE.Vector3(isl.board.x + 0.36, isl.board.y, boardZ), yaw: Math.PI / 2 };
 
   // ---------------- 奥の壁（冷蔵庫・食器棚・出入口） ----------------
   b.push(-1.85, 0, ROOM.z1, Math.PI); const fridgeInfo = fridge(ctx); b.pop();
@@ -153,6 +155,7 @@ export function buildKitchen(M) {
     spawn: { position: new THREE.Vector3(1.25, 0, 3.75), yaw: Math.atan2(1.25, 4.15) },
     cuttingBoard: cutting,
     knifeSpot,
+    burners: isl.burners,
     anchors: { cooktop: isl.cooktop, board: isl.board, sink: sinkWorld },
   };
 }

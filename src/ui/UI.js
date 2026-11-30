@@ -22,6 +22,9 @@ export class UI {
       quality: $('quality-select'),
       sensitivity: $('sensitivity'),
       showFps: $('show-fps'),
+      music: $('music-volume'),
+      musicPreset: $('music-preset'),
+      sfxVol: $('sfx-volume'),
       apply: $('settings-apply'),
       close: $('settings-close'),
       fps: $('fps'),
@@ -116,6 +119,14 @@ export class UI {
     e.quality.value = this.settings.quality;
     e.sensitivity.value = this.settings.sensitivity;
     e.showFps.checked = this.settings.showFps;
+    e.music.value = this.settings.music;
+    e.musicPreset.value = this.settings.bgm;
+    e.musicPreset.addEventListener('change', () => { if (this.onMusicPreset) this.onMusicPreset(e.musicPreset.value); });
+    e.sfxVol.value = this.settings.sfx;
+    // 音量は動かしたらすぐ反映（聞きながら調整できる）
+    const live = () => { if (this.onVolume) this.onVolume({ music: parseFloat(e.music.value), sfx: parseFloat(e.sfxVol.value) }); };
+    e.music.addEventListener('input', live);
+    e.sfxVol.addEventListener('input', live);
     e.fps.hidden = !this.settings.showFps;
     e.settingsBtn.addEventListener('click', () => {
       e.settings.hidden = false;
@@ -127,6 +138,9 @@ export class UI {
       this.settings.quality = e.quality.value;
       this.settings.sensitivity = parseFloat(e.sensitivity.value);
       this.settings.showFps = e.showFps.checked;
+      this.settings.music = parseFloat(e.music.value);
+      this.settings.bgm = e.musicPreset.value;
+      this.settings.sfx = parseFloat(e.sfxVol.value);
       saveSettings(this.settings);
       e.fps.hidden = !this.settings.showFps;
       e.settings.hidden = true;

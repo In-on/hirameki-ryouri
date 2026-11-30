@@ -13,7 +13,12 @@ import { IngredientUI } from '../ui/IngredientUI.js';
 import { ItemSystem } from '../ingredients/ItemSystem.js';
 import { resolveQuality, isTouchDevice } from './Quality.js';
 import { CutUI } from '../ui/CutUI.js';
+import { CookwareUI } from '../ui/CookwareUI.js';
+import { createCookware } from '../cooking/Cookware.js';
 import { preloadIngredientModels } from '../ingredients/IngredientModels.js';
+import { Music } from '../audio/Music.js';
+import { sfx, setVolumes, audioContext } from '../audio/Sfx.js';
+import { HingedDoor } from '../interaction/Interactable.js';
 import { Cutting } from '../cooking/Cutting.js';
 import { canCut } from '../cooking/CutProfiles.js';
 
@@ -89,7 +94,7 @@ export class Game {
       onTake: (id) => this.items.takeFromFridge(id),
       onClose: () => {},
     });
-    this.items.onHeldChange = (item) => this.ingredientUI.setHeld(item);
+    this.items.onHeldChange = (item, count) => this.ingredientUI.setHeld(item, count);
 
     // ---- 切る（第3段階）：包丁・まな板・切り方 ----
     this.cutUI = new CutUI();
@@ -97,6 +102,10 @@ export class Game {
     const toolChip = document.getElementById('tool-chip');
     this.items.onToolChange = (tool) => { toolChip.hidden = !tool; };
     this.cookBtn = document.querySelector('.act[data-action="cook"]');
+
+    // ---- 加熱（第4段階）：IH の上のフライパン・鍋 ----
+    this.cookware = createCookware(this);
+    this.cookwareUI = new CookwareUI(this);
 
     // ---- 描画の準備・反射の焼き込み ----
     ui.setProgress(0.86, '光の反射を計算しています…');
@@ -125,7 +134,17 @@ export class Game {
 
     window.addEventListener('resize', () => this._onResize());
     window.addEventListener('orientationchange', () => setTimeout(() => this._onResize(), 200));
-    ui.onSettingsApply = (s) => { this.player.sensitivityScale = s.sensitivity; };
+    ui.onSettingsApply = (s) => {
+      this.player.sensitivityScale = s.sensitivity;
+      setVolumes({ music: s.music, sfx: s.sfx });
+    };
+    ui.onVolume = (v) => setVolumes(v);
+    ui.onMusicPreset = (id) => this.music?.setPreset(id);
+    HingedDoor.onSound = (open) => sfx(open ? 'doorOpen' : 'doorClose');
+    // 画面のボタンを押した時の小さな音
+    document.addEventListener('click', (e) => {
+      if (this.started && e.target.closest('button')) sfx('click');
+    });
 
     ui.el.startButton.addEventListener('click', () => this.start());
 
@@ -135,6 +154,11 @@ export class Game {
   start() {
     if (this.started) return;
     this.started = true;
+    // 音（ボタンを押した瞬間なのでブラウザが音を許可する）
+    setVolumes({ music: this.ui.settings.music, sfx: this.ui.settings.sfx });
+    audioContext();
+    this.music = new Music(this.ui.settings.bgm);
+    this.music.start();
     this.input.enabled = true;
     this.ui.hideLoading();
     this.ui.toast(this.input.touchMode ? '冷蔵庫に狙いを合わせて「持つ」で開け、食材を取り出してみましょう' : '冷蔵庫をクリックして開け、食材を取り出してみましょう', 4000);
@@ -174,7 +198,8 @@ export class Game {
   /** 冷蔵庫・詳細・設定などの画面を開いている間はゲーム操作を止める */
   get modalOpen() {
     return this.ui.settingsOpen || (this.ingredientUI && this.ingredientUI.isOpen)
-      || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy);
+      || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy)
+      || (this.cookwareUI && this.cookwareUI.isOpen);
   }
 
   openFridgePanel() {
@@ -203,22 +228,39 @@ export class Game {
       if (this.cutting.busy) this.ui.setTarget(null, this.input.touchMode);
     }
     if (this.cutting) this.cutting.update(dt);
+    // 加熱は画面を開いている間も進む（時間は止まらない）
+    if (this.started && this.cookware) {
+      let moved = false;
+      for (const cw of this.cookware) { cw.update(dt); if (cw.items.length && cw.temp > 40) moved = true; }
+      if (moved) this.pipeline.requestShadowUpdate();
+      this.cookwareUI.update(dt);
+    }
     this.pipeline.render(dt);
     if (this.pipeline.fps) this.ui.setFps(this.pipeline.fps, this.pipeline.pixelRatio);
   }
 
   /** 画面に出す「〇〇を△△」の案内 */
+  /** 狙っているフライパン・鍋（中の食材を狙っている時もその器具） */
+  _targetCookware(cur) {
+    if (!cur) return null;
+    if (cur.kind === 'cookware') return cur.cw;
+    if (cur.kind === 'food' && cur.item.cookware) return cur.item.cookware;
+    return null;
+  }
+
   _currentPrompt() {
     const cur = this.interaction.current;
     const items = this.items;
     const surfaceOk = !cur || cur.kind === 'food' || cur.kind === 'surface';
+    const cw = this._targetCookware(cur);
     let p = cur;
-    if (cur && cur.kind === 'food' && cur.wantsCut) p = cur;
+    if (items.held && cw) p = { name: items.held.name, prompt: `${cw.name}に入れる` };
+    else if (cur && cur.kind === 'food' && cur.wantsCut) p = cur;
     else if (items.held && items.aimSurface && surfaceOk) p = { name: items.held.name, prompt: `${items.aimSurface.name}に置く` };
     else if (cur && cur.kind !== 'surface') p = cur;
     else if (items.tool && items.aimSurface && surfaceOk) p = { name: '包丁', prompt: `${items.aimSurface.name}に置く` };
     // スマホの「調理」ボタンを光らせる（切れる時）
-    if (this.cookBtn) this.cookBtn.classList.toggle('ready', !!(cur && cur.kind === 'food' && cur.wantsCut));
+    if (this.cookBtn) this.cookBtn.classList.toggle('ready', !!((cur && cur.kind === 'food' && cur.wantsCut) || cw));
     return p;
   }
 
@@ -244,6 +286,10 @@ export class Game {
     const surfaceOk = !cur || cur.kind === 'food' || cur.kind === 'surface';
     const canPlace = items.held && items.aimSurface && surfaceOk;
     const isFood = cur && cur.kind === 'food';
+    const cw = this._targetCookware(cur);
+
+    // 食材を持ってフライパン・鍋を狙う → 入れる（どのボタンでも）
+    if (items.held && cw && ['use', 'grab', 'place', 'cook'].includes(action)) { items.putIntoCookware(cw); return; }
 
     switch (action) {
       case 'use':
@@ -252,14 +298,18 @@ export class Game {
         if (action === 'use' && isFood && cur.wantsCut) { this.cutting.request(cur.item); return; }
         if (canPlace) { items.placeHeld(); return; }
         if (isFood) { items.pickUp(cur.item); return; }
-        if (cur && cur.kind !== 'surface') { cur.interact(this); return; }
+        if (cur && cur.kind !== 'surface') {
+          cur.interact(this);
+          return;
+        }
         if (items.tool && items.aimSurface && surfaceOk && action === 'use') { items.placeTool(); return; }
         if (cur) { cur.interact(this); return; }
         if (action === 'grab') ui.toast(items.held ? '置く場所に狙いを合わせてください' : '食材や包丁に狙いを合わせると持てます', 1600);
         return;
       case 'place':
         if (!items.held && !items.tool) { ui.toast('何も持っていません。冷蔵庫から食材を取り出しましょう', 1800); return; }
-        if (items.held && cur && (cur === items.fridgeInterior || cur.kind === 'trash')) { cur.interact(this); return; }
+        if (items.held && cur === items.fridgeInterior) { items.returnToFridge(); return; }
+        if (items.held && cur && cur.kind === 'trash') { cur.interact(this); return; }
         if (items.held) items.placeHeld();
         else items.placeTool();
         return;
@@ -270,8 +320,9 @@ export class Game {
         ui.toast(this.input.touchMode ? '照準を物に合わせると調べられます' : 'カーソルを物に合わせると調べられます', 1500);
         return;
       case 'cook':
+        if (cw) { this.cookwareUI.open(cw); return; }
         if (isFood) {
-          if (!canCut(cur.item)) { ui.toast(`${cur.item.name}は切れません。焼く・煮るなどは第4段階で追加します`, 2200); return; }
+          if (!canCut(cur.item)) { ui.toast(`${cur.item.name}は切れません。IH のフライパンや鍋に入れると加熱できます`, 2400); return; }
           this.cutting.request(cur.item);
           return;
         }

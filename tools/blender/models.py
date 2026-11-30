@@ -33,13 +33,13 @@ def onion():
     smooth(ob)
     m = Mat('onion_skin')
     streak = m.noise(55, detail=4, sc=(1, 1, 0.05))          # 縦すじ（上下方向に伸びた模様）
-    base = m.ramp(m.noise(14, detail=6), [(0.3, '#8a4f20'), (0.55, '#b5753a'), (0.8, '#cf9a58')])
+    base = m.ramp(m.noise(14, detail=6), [(0.25, '#a3622a'), (0.55, '#c9893f'), (0.85, '#e2b06a')])
     col = m.mix(base, '#5e3313', m.smooth(streak, 0.55, 0.75))
     peel = m.smooth(m.noise(3.5, detail=3, loc=(3, 1, 0)), 0.63, 0.66)  # 皮がむけて中の白い層が見える所
     col = m.mix(col, m.ramp(m.noise(40), [(0.3, '#d8c391'), (0.7, '#eee1bd')]), peel)
     col = m.mix(col, '#4e2d12', m.smooth(m.axis('z'), 0.098, 0.112))  # 乾いた首
     col = m.mix(col, '#6b4a2a', m.math('SUBTRACT', 1, m.smooth(m.axis('z'), 0.002, 0.008)))  # 根元
-    rough = m.math('ADD', 0.45, m.math('MULTIPLY', streak, 0.25))
+    rough = m.math('ADD', 0.3, m.math('MULTIPLY', streak, 0.22))  # 薄い皮のツヤ
     m.out(col, rough, height=m.math('ADD', streak, m.math('MULTIPLY', peel, -0.6)), bump=0.3, bump_dist=0.0006)
     assign(ob, m.m)
     root = small_mat('onion_root', '#c7b38c', '#e4d8bb', 0.85, 90)
@@ -86,7 +86,7 @@ def tomato():
     top = r * 0.8 - 0.007
     for i in range(5):
         s = sphere(0.5, 14, 7, 'sepal')
-        scale(s, 0.014, 0.0038, 0.0012)
+        scale(s, 0.017, 0.0048, 0.0016)
         move(s, 0.0105, 0, 0)
         deform(s, lambda c: Vector((c.x, c.y, c.z + 2.5 * (c.x - 0.004) ** 2 * (1 if c.x > 0.004 else 0) - 8 * c.x ** 2 * 0.0)))
         rot(s, 'Z', i * TAU / 5 + 0.3)
@@ -141,33 +141,21 @@ def carrot():
 # 肉
 # =============================================================================
 def chicken():
-    ob = sphere(0.07, 56, 28, 'chicken')
-    scale(ob, 1.15, 0.85, 0.36)
-
-    def f(c):
-        a = math.atan2(c.y, c.x)
-        k = 1 + 0.16 * nz(math.cos(a) * 2.2, math.sin(a) * 2.2, 3.1) + 0.06 * math.sin(a * 5)
-        return Vector((c.x * k, c.y * k, max(c.z, -0.012)))
-    deform(ob, f)
-    displace(ob, 0.006, 14, seed=2, octaves=2)   # ひだ・盛り上がり
-    displace(ob, 0.0015, 45, seed=8)
-    displace(ob, 0.0005, 140, seed=3)
+    ob = steak_shape('chicken', 0.08, 0.06, 0.026, 3, 0.16)
+    displace(ob, 0.003, 12, seed=9, octaves=2)   # 身のひだ・盛り上がり
     smooth(ob)
     m = Mat('chicken')
     up = m.normal('z')
-    skin_mask = m.smooth(m.math('ADD', up, m.math('MULTIPLY', m.noise(7), 0.9)), 0.95, 1.08)
-    flesh = m.ramp(m.noise(22, distortion=1.2), [(0.3, '#b05b52'), (0.6, '#c87a6e'), (0.85, '#dc9e90')])
-    fib = m.noise(140, detail=3, sc=(1, 0.12, 1))
-    flesh = m.mix(flesh, '#e8b6a6', m.smooth(fib, 0.6, 0.72))
-    skin = m.ramp(m.noise(18), [(0.3, '#c99e76'), (0.7, '#dbba92')])
-    skin = m.mix(skin, flesh, m.math('MULTIPLY', m.smooth(m.noise(5, loc=(4, 1, 0)), 0.35, 0.75), 0.55))  # 皮の下の肉が透ける
-    pores = m.math('SUBTRACT', 1, m.smooth(m.voronoi(700), 0.04, 0.12))
-    skin = m.mix(skin, '#b78c66', m.math('MULTIPLY', pores, 0.7))
-    skin = m.mix(skin, '#efdca6', m.smooth(m.noise(7, loc=(2, 0, 0)), 0.6, 0.7))  # 黄色い脂
+    flesh = m.ramp(m.noise(16, distortion=1.0), [(0.3, '#d68a80'), (0.6, '#e5a398'), (0.85, '#f0bdb2')])
+    fib = m.noise(150, detail=3, sc=(1, 0.12, 1))
+    flesh = m.mix(flesh, '#f3c9bd', m.math('MULTIPLY', m.smooth(fib, 0.6, 0.72), 0.6))
+    fat = m.smooth(m.noise(6, detail=4, loc=(2, 1, 0)), 0.62, 0.7)   # 白っぽい脂のかたまり
+    flesh = m.mix(flesh, '#f2e6cf', m.math('MULTIPLY', fat, 0.85))
+    # 縁と裏側は皮（黄色みのある白）
+    skin_mask = m.smooth(m.math('ADD', up, m.math('MULTIPLY', m.noise(8), 0.5)), 0.55, 0.25)
+    skin = m.ramp(m.noise(20), [(0.3, '#e7cfa6'), (0.7, '#f1dfbd')])
     col = m.mix(flesh, skin, skin_mask)
-    rough = m.math('ADD', 0.32, m.math('MULTIPLY', skin_mask, 0.16))
-    height = m.math('ADD', m.math('MULTIPLY', fib, 0.6), m.math('MULTIPLY', pores, m.math('MULTIPLY', skin_mask, -0.8)))
-    m.out(col, rough, height=height, bump=0.25, bump_dist=0.0006)
+    m.out(col, m.math('ADD', 0.24, m.math('MULTIPLY', skin_mask, 0.12)), height=m.math('ADD', fib, m.math('MULTIPLY', fat, 0.4)), bump=0.18, bump_dist=0.0006)
     assign(ob, m.m)
     return ob
 
@@ -508,36 +496,54 @@ def fat_mat(name, c='#f1e2cf'):
     return m.m
 
 
+def steak_shape(name, rx, ry, th, seed, lobes=0.08):
+    """ステーキ・切り身の形：輪郭は不規則な楕円、上下は平らで縁は丸い"""
+    ob = sphere(1, 72, 36, name)
+
+    def f(c):
+        a = math.atan2(c.y, c.x)
+        k = 1 + lobes * nz(math.cos(a) * 1.6, math.sin(a) * 1.6, seed) + 0.04 * math.sin(a * 3 + seed)
+        z = max(-th / 2, min(th / 2, c.z * th * 0.9))
+        return Vector((c.x * rx * k, c.y * ry * k, z))
+    deform(ob, f)
+    displace(ob, th * 0.05, 30, seed=seed)
+    displace(ob, th * 0.015, 120, seed=seed + 1)
+    move(ob, 0, 0, th / 2)
+    return smooth(ob)
+
+
+def meat_mat(name, reds, fat, marb=0.7, fat_side=-0.045, rough=0.33, cap='#efe0c6'):
+    """赤身＋霜降り＋片側の脂身（物体座標の y がマイナスの縁）をひとつの質感で"""
+    m = Mat(name)
+    col = m.ramp(m.noise(10, detail=6), [(0.3, reds[0]), (0.7, reds[1])])
+    marb1 = m.noise(34, detail=8, distortion=2.2)
+    marb2 = m.noise(80, detail=6, distortion=3)
+    col = m.mix(col, fat, m.math('MULTIPLY', m.band(marb1, 0.5, 0.53, 0.012), marb))
+    col = m.mix(col, fat, m.math('MULTIPLY', m.band(marb2, 0.5, 0.515, 0.008), marb * 0.7))
+    # 脂身：y がこれより小さい縁（境目は不規則）
+    edge = m.math('ADD', m.axis('y'), m.math('MULTIPLY', m.noise(18), 0.012))
+    capm = m.math('SUBTRACT', 1, m.smooth(edge, fat_side - 0.004, fat_side + 0.004))
+    col = m.mix(col, m.ramp(m.noise(30), [(0.3, cap), (0.7, '#f6ecd8')]), capm)
+    r = m.math('ADD', rough, m.math('MULTIPLY', m.noise(25), 0.12))
+    m.out(col, r, height=m.math('ADD', m.noise(140, detail=3), m.math('MULTIPLY', capm, 0.3)), bump=0.12, bump_dist=0.0006)
+    return m.m
+
+
 def beef():
-    a = slab('beef', 0.16, 0.096, 0.026, 70)
-    move(a, 0, 0.006, 0)
-    assign(a, marbled('beef', '#7e1a17', '#9c2722', '#efdcc8', 0.75, 0.38))
-    f = box(0.162, 0.018, 0.023, cuts=4, bevel=0.003, name='fat')
-    displace(f, 0.0009, 30, seed=71)
-    move(f, 0, -0.052, 0.012)
-    smooth(f)
-    assign(f, fat_mat('beef_fat', '#e2cdb5'))
-    return join([a, f])
+    ob = steak_shape('beef', 0.085, 0.058, 0.03, 70)
+    return assign(ob, meat_mat('beef', ('#8a1619', '#ab2328'), '#f2e2d2', 0.8, -0.042))
 
 
 def pork():
     parts = []
-    lean = marbled('pork', '#c76f66', '#d98a7e', '#f1e4d6', 0.3, 0.38)
-    fat = fat_mat('pork_fat', '#f4ebdf')
+    mat = meat_mat('pork', ('#d27c72', '#e39a8e'), '#f5ebe0', 0.25, -0.03, 0.32, '#f4ece0')
     for i in range(2):
-        a = slab('pork', 0.15, 0.072, 0.011, 80 + i)
-        move(a, 0, 0.007, 0)
-        assign(a, lean)
-        f = box(0.152, 0.018, 0.01, cuts=4, bevel=0.004, name='fat')
-        move(f, 0, -0.038, 0.0055)
-        smooth(f)
-        assign(f, fat)
-        s = join([a, f])
-        rot(s, 'Z', i * 0.2)
-        move(s, i * 0.015, i * 0.01, i * 0.0115)
-        parts.append(s)
+        a = steak_shape('pork', 0.075, 0.042, 0.012, 80 + i, 0.05)
+        assign(a, mat)
+        rot(a, 'Z', i * 0.25)
+        move(a, i * 0.016, i * 0.012, i * 0.0118)
+        parts.append(a)
     return join(parts)
-
 
 def bacon():
     parts = []
@@ -746,7 +752,7 @@ MODELS = {
     'carrot': {'build': carrot},
     'potato': {'build': potato},
     'tomato': {'build': tomato},
-    'cabbage': {'build': cabbage},
+    'cabbage': {'build': cabbage, 'photoTurn': 2.6},  # 写真では断面をカメラに向ける
     'greenpepper': {'build': greenpepper},
     'mushroom': {'build': mushroom},
     'garlic': {'build': garlic},

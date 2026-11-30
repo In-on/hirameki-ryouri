@@ -234,13 +234,14 @@ export function tallPantry(ctx, w, h, d, name, fill) {
 
 /**
  * アイランドキッチン（ワールド座標で中心 cx, cz、幅 w（x）、奥行 l（z））。
- * 天板：大理石＋木の作業台、IHコンロ、+z 面にオーブン。
+ * ローカル座標：-z 側に木の作業台、+z 側に IHコンロとオーブン。
+ * rotY = Math.PI で向きを逆にできる（作業台を冷蔵庫側＝ワールドの +z 側に向ける）。
  */
-export function island(ctx, cx, cz, w, l) {
+export function island(ctx, cx, cz, w, l, rotY = 0) {
   const { b } = ctx;
   const H = DIM.counterTop;
   const bodyH = H - 0.04 - DIM.toeKick;
-  b.push(cx, 0, cz);
+  b.push(cx, 0, cz, rotY);
 
   // 台輪・本体
   b.box('darkSatin', w - 0.1, DIM.toeKick, l - 0.1, 0, DIM.toeKick / 2, 0);
@@ -265,10 +266,12 @@ export function island(ctx, cx, cz, w, l) {
   // 天板（大理石・面取り）
   const topY = H - 0.02;
   b.box('marble', w + 0.06, 0.04, l + 0.06, 0, topY, 0, { radius: 0.01 });
-  // 木の作業台（手前寄り）
-  b.box('woodLight', w - 0.36, 0.03, l * 0.42, 0, H + 0.015, -l * 0.18, { radius: 0.006 });
+  // 木の作業台（手前の縁ぎりぎりまで。立って切る人の目の前に来るように）
+  const tableW = w - 0.24, tableD = l * 0.42;
+  const tableZ = -l / 2 + 0.05 + tableD / 2;
+  b.box('woodLight', tableW, 0.03, tableD, 0, H + 0.015, tableZ, { radius: 0.006 });
   ctx.addSurfaceLocal(-w / 2, w / 2, -l / 2, l / 2, H, 'アイランド');
-  ctx.addSurfaceLocal(-(w - 0.36) / 2, (w - 0.36) / 2, -l * 0.18 - l * 0.21, -l * 0.18 + l * 0.21, H + 0.03, '木の作業台');
+  ctx.addSurfaceLocal(-tableW / 2, tableW / 2, tableZ - tableD / 2, tableZ + tableD / 2, H + 0.03, '木の作業台');
   // IHコンロ（黒いガラス、オーブンの真上）
   const ckZ = l / 2 - 0.36;
   b.box('blackGlass', 0.72, 0.008, 0.5, 0, H + 0.004, ckZ, { radius: 0.003 });
@@ -280,15 +283,21 @@ export function island(ctx, cx, cz, w, l) {
   // 接地影
   b.add('contactShadow', new THREE.PlaneGeometry(w + 0.5, l + 0.5), 0, 0.003, 0, { rotX: -Math.PI / 2, uv: false });
 
-  const ovenFront = l / 2;
-  b.pop();
-  ctx.addCollider(cx - w / 2 - 0.03, cx + w / 2 + 0.03, cz - l / 2 - 0.03, cz + l / 2 + 0.03);
-
-  return {
-    cooktop: new THREE.Vector3(cx, H + 0.01, cz + ckZ),
-    board: new THREE.Vector3(cx, H + 0.03, cz - l * 0.18),
-    ovenFront: new THREE.Vector3(cx, 0, cz + ovenFront),
+  const out = {
+    cooktop: b.toWorld(0, H + 0.01, ckZ),
+    // IH の4口（ワールド座標、ガラス面の高さ）と、コンロの向き（ローカル -z がワールドで向く方向の角度）
+    burners: [[-0.18, -0.1], [0.18, -0.1], [-0.18, 0.12], [0.18, 0.12]].map(([x, z]) => b.toWorld(x, H + 0.008, ckZ + z)),
+    rotY,
+    board: b.toWorld(0, H + 0.03, tableZ),
+    boardSize: { w: tableW, d: tableD },
+    // 作業台の手前の縁（立つ側）の中心
+    tableFront: b.toWorld(0, H + 0.03, tableZ - tableD / 2),
+    ovenFront: b.toWorld(0, 0, l / 2),
+    ovenRot: rotY,
     ovenWidth: ovenW,
     bodyH,
   };
+  b.pop();
+  ctx.addCollider(cx - w / 2 - 0.03, cx + w / 2 + 0.03, cz - l / 2 - 0.03, cz + l / 2 + 0.03);
+  return out;
 }

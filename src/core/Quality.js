@@ -66,7 +66,7 @@ export function isMobileDevice() {
 }
 
 export function loadSettings() {
-  const defaults = { quality: 'auto', sensitivity: 1, showFps: false };
+  const defaults = { quality: 'auto', sensitivity: 1, showFps: false, music: 0.5, sfx: 0.8, bgm: 'flute_harp' };
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') };
   } catch {

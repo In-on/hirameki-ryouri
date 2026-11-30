@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Batcher } from '../Batcher.js';
 import { HingedDoor, Inspectable, hitBox } from '../../interaction/Interactable.js';
 import { DIM, shakerDoor } from './Cabinetry.js';
@@ -75,22 +76,93 @@ export function fridge(ctx, W = 0.9, D = 0.72, H = 1.85) {
   const interiorRoot = ctx.hitRoot(b);
   const interiorHit = hitBox(interiorRoot, iw, H - splitY - 0.05, 0.1, W / 2, (H + splitY) / 2, front - 0.08);
 
-  // 見た目用の中身（実際に取り出すのは食材一覧から）
-  const shelfItems = [
-    ['egg', 0.2, 0.73, 0.35], ['egg', 0.26, 0.73, 0.35], ['egg', 0.23, 0.73, 0.28],
-    ['tomato', 0.45, 1.03, 0.3], ['tomato', 0.55, 1.03, 0.36], ['cheese', 0.72, 1.03, 0.3],
-    ['butter', 0.25, 1.33, 0.35], ['miso', 0.5, 1.33, 0.32], ['mayo', 0.7, 1.33, 0.35],
-    ['cabbage', 0.3, 0.73, 0.18], ['carrot', 0.6, 0.73, 0.2], ['greenpepper', 0.72, 0.73, 0.35],
-    ['soy', 0.2, 1.61, 0.35], ['ketchup', 0.4, 1.61, 0.35],
-  ];
-  for (const [id, x, y, z] of shelfItems) {
+  // ---- 見た目用の中身（実際に取り出すのは食材一覧から）----
+  // 段ごとに種類をそろえてきれいに並べる。扉が閉じている間は表示しない（描画負荷ゼロ）
+  const contents = new THREE.Group();
+  contents.name = 'FridgeContents';
+  contents.position.copy(b.toWorld(0, 0, 0));
+  contents.quaternion.copy(b.quatWorld());
+  root.add(contents);
+  const trayWhite = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.45 });
+  const trayBlack = new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 0.35 });
+  const tray = (parent, w, d, x, y, z, mat = trayBlack, h = 0.012) => {
+    const t = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(0.005, h / 2)), mat);
+    t.position.set(x, y + h / 2, z);
+    parent.add(t);
+    return y + h;
+  };
+  const put = (parent, id, x, y, z, rotY = 0, s = 1) => {
     const m = createIngredientModel(id);
-    m.position.copy(b.toWorld(x, y - (m.userData.bottom || 0), z));
-    m.quaternion.copy(b.quatWorld());
-    m.rotateY((x * 13) % 1.2 - 0.6);
-    m.traverse((o) => { o.castShadow = false; });
-    root.add(m);
-  }
+    m.scale.setScalar(s);
+    m.position.set(x, y - (m.userData.bottom || 0) * s, z);
+    m.rotation.y = rotY;
+    parent.add(m);
+    return m;
+  };
+  const S1 = 1.028, S2 = 1.328, S3 = 1.608, CR = 0.725; // 棚板の上面・野菜室の底
+  // 野菜室
+  put(contents, 'cabbage', 0.2, CR, 0.36, 0.4);
+  put(contents, 'carrot', 0.5, CR, 0.24, 0.05);
+  put(contents, 'carrot', 0.5, CR, 0.3, -0.04);
+  put(contents, 'onion', 0.72, CR, 0.22);
+  put(contents, 'onion', 0.8, CR, 0.32, 1.2);
+  put(contents, 'potato', 0.66, CR, 0.5, 0.3);
+  put(contents, 'greenpepper', 0.42, CR, 0.5, 1.5);
+  put(contents, 'negi', 0.45, CR, 0.13, 0);
+  // 上段から1段目：卵・トマト・きのこ・にんにく
+  let y = tray(contents, 0.17, 0.11, 0.17, S1, 0.45, trayWhite, 0.018);
+  for (let i = 0; i < 6; i++) put(contents, 'egg', 0.13 + (i % 3) * 0.04, y, 0.42 + Math.floor(i / 3) * 0.06, Math.PI / 2);
+  y = tray(contents, 0.18, 0.13, 0.4, S1, 0.42, trayWhite, 0.008);
+  put(contents, 'tomato', 0.36, y, 0.39);
+  put(contents, 'tomato', 0.44, y, 0.39, 1);
+  put(contents, 'tomato', 0.4, y, 0.46, 2);
+  y = tray(contents, 0.15, 0.15, 0.64, S1, 0.42);
+  put(contents, 'mushroom', 0.64, y, 0.42, 0.3, 0.9);
+  put(contents, 'garlic', 0.8, S1, 0.3);
+  put(contents, 'garlic', 0.78, S1, 0.45, 1);
+  // 2段目：肉（黒いトレー）
+  y = tray(contents, 0.2, 0.15, 0.16, S2, 0.42);
+  put(contents, 'beef', 0.16, y, 0.42, 0);
+  y = tray(contents, 0.19, 0.13, 0.4, S2, 0.42);
+  put(contents, 'pork', 0.39, y, 0.42, 0);
+  y = tray(contents, 0.2, 0.15, 0.65, S2, 0.42);
+  put(contents, 'chicken', 0.65, y, 0.42, 0.2);
+  put(contents, 'sausage', 0.25, S2, 0.2, Math.PI / 2, 0.9);
+  put(contents, 'bacon', 0.6, S2, 0.2, 0, 0.85);
+  // 3段目：魚介・乳製品
+  y = tray(contents, 0.17, 0.11, 0.14, S3, 0.44);
+  put(contents, 'salmon', 0.14, y, 0.44);
+  y = tray(contents, 0.19, 0.09, 0.36, S3, 0.44);
+  put(contents, 'tuna', 0.36, y, 0.44);
+  y = tray(contents, 0.16, 0.14, 0.58, S3, 0.44, trayWhite, 0.008);
+  put(contents, 'shrimp', 0.58, y, 0.44, 0, 0.85);
+  put(contents, 'butter', 0.77, S3, 0.45, 0.1);
+  put(contents, 'cheese', 0.75, S3, 0.22, 0.6);
+  put(contents, 'squid', 0.3, S3, 0.2, 0, 0.8);
+  contents.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+  contents.visible = false;
+
+  // 扉ポケットの瓶（扉と一緒に動く）
+  const doorItems = [
+    [['soy', 0.07], ['vinegar', 0.16], ['oil', 0.25], ['mayo', 0.34]],      // 左扉：下の段
+    [['ketchup', 0.08], ['salt', 0.17], ['sugar', 0.25], ['blackpepper', 0.34]], // 右扉：下の段
+  ];
+  const doorGroups = [];
+  doors.forEach((door, side) => {
+    const g = new THREE.Group();
+    const dir = side === 0 ? 1 : -1;
+    for (const [id, x] of doorItems[side]) put(g, id, dir * x, 0.21, -0.04, side ? Math.PI : 0, 0.95);
+    put(g, side ? 'miso' : 'chili', dir * 0.16, 0.56, -0.04, 0, 0.9);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = false; } });
+    g.visible = false;
+    door.pivot.add(g);
+    doorGroups.push(g);
+  });
+  // 扉が少しでも開いていれば中身を表示する
+  const showContents = (open) => {
+    contents.visible = open;
+    for (const g of doorGroups) g.visible = open;
+  };
 
   // 冷凍庫は「調べる」だけ
   const freezerHit = new THREE.Group();
@@ -115,13 +187,13 @@ export function fridge(ctx, W = 0.9, D = 0.72, H = 1.85) {
 
   b.add('contactShadow', new THREE.PlaneGeometry(W + 0.3, D + 0.3), W / 2, 0.003, D / 2, { rotX: -Math.PI / 2, uv: false });
   ctx.addColliderLocal(-0.04, W + 0.04, 0, D + 0.04);
-  return { doors, interiorHit };
+  return { doors, interiorHit, showContents, contentsVisible: () => contents.visible };
 }
 
 /**
  * ビルトインオーブン（アイランドの +z 面）。前面中心をワールド座標で指定。
  */
-export function oven(ctx, frontPos, width, bodyH) {
+export function oven(ctx, frontPos, width, bodyH, rotY = 0) {
   const { b, root, M } = ctx;
   const y0 = DIM.toeKick + 0.02;
   const y1 = DIM.toeKick + bodyH;
@@ -129,7 +201,7 @@ export function oven(ctx, frontPos, width, bodyH) {
   const doorH = y1 - y0 - panelH - 0.01;
   const W = width - 0.02;
   const depth = 0.5;
-  b.push(frontPos.x, 0, frontPos.z);
+  b.push(frontPos.x, 0, frontPos.z, rotY);
 
   // 庫内（暗い箱）
   const cy = y0 + doorH / 2;

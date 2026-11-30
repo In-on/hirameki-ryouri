@@ -65,7 +65,7 @@
       <div id="fridge-panel" class="overlay sheet" hidden>
         <div class="sheet-body">
           <header>
-            <h2>冷蔵庫</h2>
+            <h2><svg class="hat" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 18h10v3H7zM12 3a5 5 0 0 1 4.6 3.1A4 4 0 1 1 17 14v3H7v-3a4 4 0 1 1 .4-7.9A5 5 0 0 1 12 3z"/></svg>食材一覧</h2>
             <button id="fridge-close" class="icon-btn" aria-label="閉じる">✕</button>
           </header>
           <nav id="fridge-tabs"></nav>
@@ -76,6 +76,9 @@
               <button id="fridge-take" class="primary" disabled>取り出す</button>
             </aside>
           </div>
+          <footer class="sheet-hints">
+            <span><kbd>クリック</kbd>選ぶ</span><span><kbd>ダブルクリック</kbd>取り出す</span><span><kbd>ESC</kbd>もどる</span>
+          </footer>
         </div>
       </div>
 
@@ -101,6 +104,20 @@
           </label>
           <label>視点感度
             <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1" />
+          </label>
+          <label>BGM の曲調
+            <select id="music-preset">
+              <option value="flute_harp">フルートとハープ</option>
+              <option value="orchestra">オーケストラ</option>
+              <option value="piano_strings">やわらかピアノと弦楽</option>
+              <option value="piano_solo">ピアノ（ほぼソロ）</option>
+            </select>
+          </label>
+          <label>BGM の音量
+            <input id="music-volume" type="range" min="0" max="1" step="0.05" value="0.5" />
+          </label>
+          <label>効果音の音量
+            <input id="sfx-volume" type="range" min="0" max="1" step="0.05" value="0.8" />
           </label>
           <label class="row"><input id="show-fps" type="checkbox" /> FPS を表示</label>
           <p class="note">画質の変更はページを再読み込みすると反映されます。</p>

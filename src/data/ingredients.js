@@ -148,6 +148,12 @@ export const TASTE_LABELS = [
 export const STATES = {
   raw: '生',
   fresh: '未開封',
+  cooking: '加熱中',
+  grilled: '焼き上がり',
+  boiled: '茹で上がり',
+  fried: '揚げ上がり',
+  burnt: '焦げ',
+  undercooked: '加熱不足',
 };
 
 /** 指定重量あたりの栄養（推定値） */
