@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TASTE_LABELS, INGREDIENT_MAP } from '../data/ingredients.js';
 import { analyzeDish, judgeDish } from '../cooking/Analysis.js';
 import { sfx } from '../audio/Sfx.js';
+import { saveDish } from '../data/DishBook.js';
 
 // ---------------------------------------------------------------------------
 // 完成料理の画面（第6段階）
@@ -10,10 +11,18 @@ import { sfx } from '../audio/Sfx.js';
 // ・ダイニングテーブルに置いた時は、審査員の採点（100点満点）も出す
 // ---------------------------------------------------------------------------
 
+/** 料理の見た目の範囲（当たり判定の見えない箱は除く） */
+function dishBox(obj) {
+  const box = new THREE.Box3();
+  obj.updateMatrixWorld(true);
+  obj.traverse((o) => { if (o.isMesh && !o.userData.interactable && o.visible) box.expandByObject(o, true); });
+  return box;
+}
+
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** 6つの味のレーダーグラフ（SVG） */
-function radarSVG(scores) {
+export function radarSVG(scores, scores2 = null) {
   const R = 78, cx = 110, cy = 100;
   const pt = (i, v) => {
     const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
@@ -28,6 +37,7 @@ function radarSVG(scores) {
   return `<svg viewBox="0 0 220 210" class="radar" role="img" aria-label="味のレーダーグラフ">
     ${[0.25, 0.5, 0.75, 1].map((v) => `<polygon points="${ring(v)}" class="grid"/>`).join('')}
     ${TASTE_LABELS.map((_, i) => `<line x1="${cx}" y1="${cy}" x2="${pt(i, 1)[0]}" y2="${pt(i, 1)[1]}" class="grid"/>`).join('')}
+    ${scores2 ? `<polygon points="${TASTE_LABELS.map(([k], i) => pt(i, Math.max(0.02, scores2[k] / 100)).join(',')).join(' ')}" class="area area2"/>` : ''}
     <polygon points="${poly}" class="area"/>
     ${TASTE_LABELS.map(([k], i) => { const [x, y] = pt(i, Math.max(0.02, scores[k] / 100)); return `<circle cx="${x}" cy="${y}" r="3" class="dot"/>`; }).join('')}
     ${labels}
@@ -109,7 +119,7 @@ export class DishUI {
     const v = this.view;
     if (v.auto) v.yaw += dt * 0.25;
     const c = new THREE.Vector3();
-    new THREE.Box3().setFromObject(this.dish.object).getCenter(c);
+    dishBox(this.dish.object).getCenter(c);
     const cam = this.game.camera;
     cam.position.set(c.x + Math.sin(v.yaw) * Math.cos(v.pitch) * v.dist, c.y + Math.sin(v.pitch) * v.dist, c.z + Math.cos(v.yaw) * Math.cos(v.pitch) * v.dist);
     // 右側は画面（パネル）で隠れるので、料理が画面の左寄りに見えるよう、見る点を少し右へずらす
@@ -162,6 +172,59 @@ export class DishUI {
       <p class="dp-est">※ このゲームの数値（味・塩分・栄養・温度・点数）は、すべて食材のデータから計算した<b>推定値</b>です。実際に作って測った値（<b>実測値</b>）ではありません。</p>
       <p class="dp-hint">${this.game.input.touchMode ? '左側をなぞると料理を回せます・2本指で拡大' : '左側をドラッグで料理を回す・ホイールで拡大'}</p>`;
     if (J) this._countUp(J.total);
+    const sv = document.createElement('div');
+    sv.className = 'dp-save';
+    sv.innerHTML = `<button class="primary" data-a="save">${dish.savedId ? '図鑑に保存済み（もう一度保存＝別バージョン）' : '図鑑に保存'}</button><button data-a="book">図鑑を見る</button>`;
+    body.appendChild(sv);
+    sv.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.a === 'save') this.save();
+      if (b.dataset.a === 'book') { const id = dish.savedId; this.close(); this.game.bookUI.open(id); }
+    });
+    if (J && !dish.savedId) setTimeout(() => this.save(), 600); // 審査したら自動で保存
+  }
+
+  /** 料理の写真を撮って、図鑑に保存する */
+  async save() {
+    const dish = this.dish;
+    if (!dish || this._saving) return;
+    this._saving = true;
+    try {
+      const photo = this.capture();
+      const rec = await saveDish(dish, photo);
+      dish.savedId = rec.id;
+      sfx('take');
+      this.game.ui.toast(`図鑑に保存しました：${rec.name}${rec.version > 1 ? `（v${rec.version}・別バージョン）` : ''}`, 2600);
+      const b = this.el.querySelector('.dp-save [data-a="save"]');
+      if (b) b.textContent = '図鑑に保存済み（もう一度保存＝別バージョン）';
+    } catch (e) {
+      this.game.ui.toast('保存できませんでした（ブラウザの保存領域がいっぱいかもしれません）', 2600);
+    }
+    this._saving = false;
+  }
+
+  /** 料理を真ん中に写した写真（正方形・360px） */
+  capture() {
+    const g = this.game, cam = g.camera, dish = this.dish;
+    const c = new THREE.Vector3();
+    const box = dishBox(dish.object);
+    box.getCenter(c);
+    const r = box.getSize(new THREE.Vector3()).length() / 2 * 0.8;
+    const save = { p: cam.position.clone(), q: cam.quaternion.clone() };
+    const d = r / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * 1.05;
+    cam.position.set(c.x + Math.sin(0.5) * d * 0.72, c.y + d * 0.69, c.z + Math.cos(0.5) * d * 0.72);
+    cam.lookAt(c);
+    cam.updateMatrixWorld();
+    g.pipeline.render(0);
+    const src = g.pipeline.renderer.domElement;
+    const s = Math.min(src.width, src.height);
+    const out = document.createElement('canvas');
+    out.width = out.height = 360;
+    out.getContext('2d').drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, 0, 0, 360, 360);
+    cam.position.copy(save.p);
+    cam.quaternion.copy(save.q);
+    return out.toDataURL('image/jpeg', 0.85);
   }
 
   _countUp(total) {

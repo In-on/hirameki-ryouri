@@ -51,6 +51,14 @@ export function spoonLabel(id, grams) {
   return '少々';
 }
 
+/** レシピ用の分量：「大さじ1.5（22.5ml・約27g）」「小さじ2（6g）」 */
+export function recipeAmount(id, grams) {
+  const s = SEASONING[id];
+  const r = (v) => Math.round(v * 10) / 10;
+  const detail = s?.unit === 'ml' ? `${r(grams / gPerMl(id))}ml・約${r(grams)}g` : `${r(grams)}g`;
+  return `${spoonLabel(id, grams)}（${detail}）`;
+}
+
 // 割合 → 強さの曲線の K（小さいほど少しで強く感じる）
 const K = { sweet: 5, sour: 2.5, bitter: 3, umami: 4, spicy: 0.8 };
 

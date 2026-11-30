@@ -79,8 +79,21 @@ export function baseRun(ctx, len, o = {}) {
 
   // 台輪（奥まった黒い帯）
   b.box('darkSatin', len, DIM.toeKick, D - 0.08, len / 2, DIM.toeKick / 2, (D - 0.08) / 2);
-  // 本体（扉の裏）
-  b.box('walnutDark', len, bodyH, D - 0.04, len / 2, DIM.toeKick + bodyH / 2, (D - 0.04) / 2);
+  // 本体（扉の裏）。シンクの下は槽が見えるようにくり抜く（槽の底より下と、槽の前後だけ）
+  const bD = D - 0.04;
+  if (o.sink) {
+    const s = o.sink;
+    const x0 = s.x - s.w / 2, x1 = s.x + s.w / 2, z0 = 0.1, z1 = 0.1 + s.d;
+    const yb = DIM.counterTop - DIM.topThick - 0.2;      // 槽の底
+    b.box('walnutDark', x0, bodyH, bD, x0 / 2, DIM.toeKick + bodyH / 2, bD / 2);
+    b.box('walnutDark', len - x1, bodyH, bD, (x1 + len) / 2, DIM.toeKick + bodyH / 2, bD / 2);
+    const hLow = yb - DIM.toeKick - 0.01;
+    b.box('walnutDark', s.w, hLow, bD, s.x, DIM.toeKick + hLow / 2, bD / 2);
+    b.box('walnutDark', s.w, bodyH, z0, s.x, DIM.toeKick + bodyH / 2, z0 / 2);
+    b.box('walnutDark', s.w, bodyH, bD - z1, s.x, DIM.toeKick + bodyH / 2, (z1 + bD) / 2);
+  } else {
+    b.box('walnutDark', len, bodyH, bD, len / 2, DIM.toeKick + bodyH / 2, bD / 2);
+  }
   // 側板（見えている端）
   if (o.endLeft) b.box('walnut', 0.02, bodyH + DIM.toeKick, D, 0.01, (bodyH + DIM.toeKick) / 2, D / 2, { grain: 'v' });
   if (o.endRight) b.box('walnut', 0.02, bodyH + DIM.toeKick, D, len - 0.01, (bodyH + DIM.toeKick) / 2, D / 2, { grain: 'v' });
@@ -151,6 +164,9 @@ function sinkBasin(ctx, cx, cz, w, d) {
   b.add('chrome', new THREE.TubeGeometry(curve, 16, 0.013, 10, false), 0, 0, 0);
   b.cylinder('chrome', 0.016, 0.014, 0.05, fx, DIM.counterTop + 0.3, fz + 0.2, { segments: 14 });
   b.box('chrome', 0.012, 0.012, 0.09, fx + 0.035, DIM.counterTop + 0.22, fz + 0.03, { rotX: -0.4, radius: 0.005 });
+  // 水の出口と、シンクの底（水道の水を流すのに使う。ワールド座標）
+  ctx.sinkSpout = b.toWorld(fx, DIM.counterTop + 0.272, fz + 0.2);
+  ctx.sinkBottom = b.toWorld(cx, yb + 0.004, cz);
 }
 
 /**

@@ -89,10 +89,8 @@ export function buildKitchen(M) {
   b.push(ROOM.x1, 0, -2.75, -Math.PI / 2); counterItems(ctx, 'boards'); b.pop();
   b.push(ROOM.x1, 0, 0.45, -Math.PI / 2); counterItems(ctx, 'crock'); b.pop();
   const sinkWorld = new THREE.Vector3(ROOM.x1 - 0.31, DIM.counterTop, -0.8);
-  interactables.push(new Inspectable({
-    name: 'シンク', description: '水で食材を洗う場所。第3段階以降で使えるようになります。',
-    hitMeshes: [hitBox(root, 0.5, 0.25, 0.75, sinkWorld.x, sinkWorld.y - 0.05, sinkWorld.z)],
-  }));
+  // シンクの当たり判定（水道の操作は Sink.js が受け持つ）
+  const sinkHit = hitBox(root, 0.5, 0.45, 0.75, sinkWorld.x, sinkWorld.y + 0.05, sinkWorld.z);
 
   // ---------------- ダイニング（以前の正面の壁をなくして広げた場所） ----------------
   const din = dining(ctx, 0, -6.45, ROOM.z0, ROOM.ceiling);
@@ -149,6 +147,7 @@ export function buildKitchen(M) {
     cuttingBoard: cutting,
     knifeSpot,
     burners: isl.burners,
+    sink: { spout: ctx.sinkSpout, bottom: ctx.sinkBottom, hit: sinkHit },
     diningTable: din.tableTop,
     plateSpot: new THREE.Vector3(ROOM.x1 - 0.34, DIM.counterTop, -3.45), // お皿置き場（右のカウンターの奥）
     anchors: { cooktop: isl.cooktop, board: isl.board, sink: sinkWorld },

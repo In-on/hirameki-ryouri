@@ -18,6 +18,8 @@ import { createCookware } from '../cooking/Cookware.js';
 import { KnifeMode } from '../cooking/KnifeMode.js';
 import { SeasonUI } from '../ui/SeasonUI.js';
 import { DishUI } from '../ui/DishUI.js';
+import { BookUI } from '../ui/BookUI.js';
+import { Sink } from '../cooking/Sink.js';
 import { preloadIngredientModels } from '../ingredients/IngredientModels.js';
 import { Music } from '../audio/Music.js';
 import { sfx, setVolumes, audioContext } from '../audio/Sfx.js';
@@ -115,6 +117,18 @@ export class Game {
     this.seasonUI = new SeasonUI(this);
     // ---- 盛り付け・完成料理・審査（第6段階） ----
     this.dishUI = new DishUI(this);
+    // ---- 水道（第7段階） ----
+    const sk = this.kitchen.sink;
+    if (sk?.spout) {
+      this.sink = new Sink(this, sk.spout, sk.bottom, sk.hit);
+      this.interaction.add(this.sink.interactable);
+    }
+    // ---- 料理図鑑（第7段階） ----
+    this.bookUI = new BookUI(this);
+    document.getElementById('btn-book').addEventListener('click', () => { if (this.started) this.bookUI.open(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyB' && this.started && !this.modalOpen && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) this.bookUI.open();
+    });
 
     // ---- 描画の準備・反射の焼き込み ----
     ui.setProgress(0.86, '光の反射を計算しています…');
@@ -233,7 +247,7 @@ export class Game {
     return this.ui.settingsOpen || (this.ingredientUI && this.ingredientUI.isOpen)
       || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy)
       || (this.cookwareUI && this.cookwareUI.isOpen) || (this.knifeMode && this.knifeMode.active)
-      || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen);
+      || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen) || (this.bookUI && this.bookUI.isOpen);
   }
 
   openFridgePanel() {
@@ -267,6 +281,7 @@ export class Game {
     if (this.cutting) this.cutting.update(dt);
     if (this.knifeMode) this.knifeMode.update(dt);
     if (this.dishUI) this.dishUI.update(dt);
+    if (this.sink) this.sink.update(dt);
     // 加熱は画面を開いている間も進む（時間は止まらない）
     if (this.started && this.cookware) {
       let moved = false;

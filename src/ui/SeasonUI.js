@@ -1,7 +1,8 @@
 import { TASTE_LABELS } from '../data/ingredients.js';
-import { SEASONING, amountLabel, spoonLabel, gPerMl, dishTaste, saltWord } from '../cooking/Taste.js';
+import { SEASONING, amountLabel, spoonLabel, gPerMl, dishTaste, saltWord, recipeAmount } from '../cooking/Taste.js';
 import { ingredientPhoto } from '../ingredients/IngredientModels.js';
 import { sfx } from '../audio/Sfx.js';
+import { logStep } from '../cooking/Recipe.js';
 
 // ---------------------------------------------------------------------------
 // 調味料の分量を決める画面（第5段階）
@@ -128,6 +129,7 @@ export class SeasonUI {
   _add() {
     if (!this.isOpen || this.g <= 0) return;
     const { cw, id, g } = this;
+    if (cw.isDish) logStep(`仕上げに${this.item.name}を${recipeAmount(id, g)}かける`, { items: [cw] });
     cw.addSeasoning(id, g);
     sfx(SEASONING[id].liquid ? 'pour' : 'shake');
     this.game.ui.toast(`${this.item.name}を${amountLabel(id, g)}（${spoonLabel(id, g)}）入れました`, 2200);

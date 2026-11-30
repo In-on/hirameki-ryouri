@@ -8,6 +8,8 @@ import { sfx } from '../audio/Sfx.js';
 import { applyCookLook, cookState } from '../cooking/Heating.js';
 import { STATES } from '../data/ingredients.js';
 import { Dish, plateModel } from '../cooking/Dish.js';
+import { logStep, linkItems, mark } from '../cooking/Recipe.js';
+import { amountLabel } from '../cooking/Taste.js';
 
 let nextUid = 1;
 
@@ -172,6 +174,14 @@ export class ItemSystem {
       s.g *= 1 - share;
     }
     cw.seasonings = cw.seasonings.filter((s) => s.g > 0.05);
+    // レシピ：加熱の時間と仕上がり → 盛り付け
+    const mins = Math.round(cw.time / 60);
+    if (mins > 0) logStep(`${cw.name}で約${mins}分加熱する（${[...new Set(cw.items.map((i) => STATES[i.state] ?? i.state))].join('・')}）`, { cw });
+    logStep(`お皿に盛り付ける`, { items: [dish], cw });
+    dish.sessions = dish.sessions || [];
+    dish.sessions.push({ cw: cw.id, from: cw.sessionStart ?? 0, to: mark() });
+    cw.sessionStart = mark();
+    cw.time = 0;
     cw._updateSauce?.();
     for (const item of [...cw.items]) {
       cw.removeItem(item);
@@ -193,6 +203,7 @@ export class ItemSystem {
     item.object.scale.setScalar(1);
     if (item.cook) applyCookLook(item);
     dish.addFood(item);
+    logStep(`${item.name}${item.cut ? `（${item.cut.name}）` : ''}をお皿にのせる`, { items: [item, dish] });
     this._refreshInteractable(dish);
     this._notify();
     sfx('place');
@@ -266,7 +277,9 @@ export class ItemSystem {
   // ---------------------------------------------------------------- 食材
   /** 冷蔵庫から取り出す（何個でも持てる） */
   takeFromFridge(id) {
-    this._hold(new FoodItem(id));
+    const fi = new FoodItem(id);
+    this._hold(fi);
+    logStep(`冷蔵庫から${fi.name}（${fi.ingredient.unit}・${fi.weight}g）を取り出す`, { items: [fi] });
     const n = this.stack.length;
     this.game.ui.toast(n > 1 ? `${INGREDIENT_MAP[id].name}を取り出しました（手に${n}個）` : `${INGREDIENT_MAP[id].name}を取り出しました。作業台やまな板に置けます`, 2000);
     sfx('take');
@@ -355,6 +368,7 @@ export class ItemSystem {
     item.object.rotation.set(0, Math.random() * Math.PI * 2, 0);
     item.object.traverse((c) => { if (c.isMesh) c.castShadow = true; });
     cw.placeItem(item);
+    logStep(`${item.name}${item.cut ? `（${item.cut.name}）` : ''}を${cw.name}に入れる`, { items: [item], cw });
     this.scene.add(item.object);
     item.surface = null;
     item.cookware = cw;
@@ -495,9 +509,11 @@ export class ItemSystem {
       fi.interactable = new FoodInteractable(fi, this);
       this.interaction.add(fi.interactable);
       this.placed.push(fi);
+      linkItems(fi, item);
       made.push(fi);
     }
     this.game.pipeline.requestShadowUpdate();
+    logStep(`${item.name}を包丁で好きな所で切る（${made.map((m) => `${m.weight}g`).join('と')}）`, { items: made });
     return made;
   }
 

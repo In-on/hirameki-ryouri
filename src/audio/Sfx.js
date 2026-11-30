@@ -126,6 +126,9 @@ const SOUNDS = {
   /** 調味料を入れる：トクトク（液体）・サラサラ（粉） */
   pour(t) { for (let i = 0; i < 3; i++) tone(t + i * 0.09, { freq: 520 + i * 40, to: 380, vol: 0.05, decay: 0.07 }); },
   shake(t) { for (let i = 0; i < 4; i++) hiss(t + i * 0.07, { freq: 6000, q: 2, vol: 0.04, decay: 0.04 }); },
+  /** 水道のレバー */
+  tap(t) { tone(t, { freq: 900, to: 1200, vol: 0.05, decay: 0.05 }); },
+  tapOff(t) { tone(t, { freq: 1100, to: 800, vol: 0.05, decay: 0.05 }); },
   /** 審査の結果：小さなファンファーレ */
   fanfare(t) {
     [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.38]].forEach(([f, d]) => tone(t + d, { freq: f, type: 'triangle', vol: 0.07, attack: 0.01, decay: d === 0.38 ? 0.7 : 0.2 }));
@@ -161,6 +164,21 @@ export function cookLoop(kind) {
     f.frequency.value = 4200;
     f.Q.value = 0.6;
     src.connect(f).connect(g).connect(sfxGain);
+  } else if (kind === 'water') {
+    // 水道：中くらいの高さのザーという音（少しうねらせる）
+    f.type = 'bandpass';
+    f.frequency.value = 1500;
+    f.Q.value = 0.5;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 5000;
+    const lfo = c.createOscillator();
+    lfo.frequency.value = 3.3;
+    const depth = c.createGain();
+    depth.gain.value = 400;
+    lfo.connect(depth).connect(f.frequency);
+    lfo.start();
+    src.connect(f).connect(lp).connect(g).connect(sfxGain);
   } else {
     f.type = 'lowpass';
     f.frequency.value = 520;
@@ -177,7 +195,7 @@ export function cookLoop(kind) {
   src.start();
   // ときどき「パチッ」（油がはねる）／「ポコッ」（泡）
   setInterval(() => {
-    if (level < 0.15 || c.state !== 'running') return;
+    if (level < 0.15 || c.state !== 'running' || kind === 'water') return;
     if (Math.random() < level * (kind === 'sizzle' ? 0.8 : 0.6)) {
       const t = c.currentTime + Math.random() * 0.2;
       if (kind === 'sizzle') hiss(t, { freq: 5000 + Math.random() * 3000, q: 3, vol: 0.05 * level, decay: 0.015 });
@@ -188,7 +206,7 @@ export function cookLoop(kind) {
     set(v) {
       if (Math.abs(v - level) < 0.01) return;
       level = v;
-      g.gain.setTargetAtTime(v * (kind === 'sizzle' ? 0.09 : 0.16), c.currentTime, 0.3);
+      g.gain.setTargetAtTime(v * (kind === 'sizzle' ? 0.09 : kind === 'water' ? 0.22 : 0.16), c.currentTime, kind === 'water' ? 0.08 : 0.3);
     },
   };
 }

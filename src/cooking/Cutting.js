@@ -3,6 +3,7 @@ import { CUT_MAP, CUT_PROFILES, cutOptions, pieceCountLabel } from './CutProfile
 import { buildCutModel } from './CutModels.js';
 import { chopSound, sfx } from '../audio/Sfx.js';
 import { KNIFE_SCALE } from './Tools.js';
+import { logStep } from './Recipe.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 
@@ -139,6 +140,7 @@ export class Cutting {
       pieceSize: pieceSize(a.cutId, prof, a.weight, a.model.pieceCount),
     };
     g.items.replaceObject(item, a.model.object);
+    logStep(`${item.name}を${cut.name}にする（${pieceCountLabel(item.cut)}）`, { items: [item] });
     a.model.object.scale.set(0.55, 1, 0.55);
     this.spread = { object: a.model.object, t: 0 };
     // 包丁を手元に戻す

@@ -679,3 +679,75 @@ body.dish-view #touch-controls, body.dish-view #prompt, body.dish-view #crosshai
   #dish-panel { width: 54vw; top: 8px; bottom: 8px; right: 8px; padding: 10px 12px; }
   .dp-score b { font-size: 34px; }
 }
+
+/* ---------- 料理図鑑（第7段階） ---------- */
+.book-btn svg { width: 20px; height: 20px; color: #f3cf9a; }
+#book-panel header h2 svg { width: 24px; height: 24px; color: #f4efe6; }
+#book-panel header h2 small { font-size: 13px; color: var(--ink-dim); letter-spacing: 0.04em; font-weight: 400; }
+#bk-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 18px 10px; font-size: 12px; }
+#bk-tray button { border: 1px solid var(--gold-line); background: transparent; border-radius: 999px; padding: 6px 12px; font-size: 12px; }
+#bk-tray .primary.small { padding: 7px 16px; margin: 0; }
+#bk-grid { overflow-y: auto; padding: 4px 18px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; touch-action: pan-y; }
+#bk-grid .card { display: grid; gap: 4px; justify-items: center; padding: 8px 8px 10px; border-radius: 14px; background: linear-gradient(170deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02)); border: 1px solid rgba(227,176,98,0.22); }
+#bk-grid .card.on { border: 2px solid var(--gold-2); padding: 7px 7px 9px; box-shadow: 0 0 18px rgba(227,176,98,0.4); }
+#bk-grid .card.cmp { outline: 2px dashed rgba(143,180,232,0.7); outline-offset: 2px; }
+#bk-grid .thumb { width: 100%; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: rgba(0,0,0,0.25); }
+#bk-grid img { width: 100%; height: 100%; object-fit: cover; }
+#bk-grid .name { font-size: 13px; font-weight: 700; text-align: center; }
+#bk-grid .amt { font-size: 11px; color: var(--ink-dim); display: flex; align-items: center; gap: 5px; }
+#bk-grid .rank, .bk-score .rank, .bk-cmp-head .rank { width: 22px; height: 22px; font-size: 13px; border-radius: 6px; box-shadow: none; display: inline-grid; place-items: center; }
+.rank.r-none { background: rgba(255,255,255,0.12); color: var(--ink-dim); }
+.ver { font-size: 10px; margin-left: 5px; padding: 1px 6px; border-radius: 999px; background: rgba(143,180,232,0.25); color: #cfe0f6; vertical-align: middle; }
+#bk-detail .fd-photo img { transform: none; border-radius: 12px; max-width: 260px; }
+.bk-score { display: flex; align-items: center; gap: 8px; }
+.bk-score b { font-size: 30px; color: var(--gold-2); }
+.bk-score .up { color: #f3b46a; font-size: 12px; }
+.bk-score .down { color: #8fb4e8; font-size: 12px; }
+.bk-vers { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; margin: 6px 0; }
+.bk-vers button { border: 1px solid var(--gold-line); background: transparent; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+.bk-vers button.on { background: rgba(227,176,98,0.3); }
+.bk-recipe { margin: 0; padding-left: 22px; font-size: 13px; line-height: 1.7; }
+.bk-recipe li::marker { color: var(--gold-2); font-weight: 700; }
+.bk-mat { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 3px; }
+.bk-mat li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted rgba(227,176,98,0.2); padding: 2px 0; }
+.bk-mat b { font-weight: 500; }
+#bk-note { width: 100%; border-radius: 10px; border: 1px solid var(--gold-line); background: rgba(0,0,0,0.25); color: var(--ink); padding: 8px; font: inherit; font-size: 13px; resize: vertical; }
+.bk-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.bk-btns button { flex: 1 1 auto; border: 1px solid var(--gold-line); background: rgba(255,255,255,0.05); border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 600; }
+.bk-btns .danger { flex: 0 0 auto; color: #f0a4a0; border-color: rgba(240,140,130,0.4); }
+.bk-btns .primary { margin: 0; }
+#bk-sub { background: rgba(0,0,0,0.5); z-index: 28; }
+.panel.bk-subp { width: min(96vw, 720px); max-height: 92vh; overflow-y: auto; }
+.bk-subh { display: flex; align-items: center; justify-content: space-between; }
+.bk-subh h2 { margin: 0; font-size: 17px; }
+.bk-cmp-head { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+.bk-cmp-head > div { display: grid; justify-items: center; gap: 4px; text-align: center; font-size: 13px; padding: 8px; border-radius: 12px; }
+.bk-cmp-head img { width: 100%; max-width: 200px; border-radius: 10px; }
+.bk-cmp-head .c0 { border: 2px solid rgba(243,207,154,0.8); }
+.bk-cmp-head .c1 { border: 2px solid rgba(143,180,232,0.8); }
+.radar .area2 { fill: rgba(143,180,232,0.28); stroke: #8fb4e8; stroke-width: 2; stroke-dasharray: 5 3; }
+.lg.c0 { color: #f3cf9a; } .lg.c1 { color: #8fb4e8; }
+.note.center { text-align: center; }
+table.bk-cmp { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+table.bk-cmp th { text-align: left; font-weight: 400; color: var(--ink-dim); padding: 3px 0; }
+table.bk-cmp td { text-align: right; padding: 3px 4px; }
+table.bk-cmp em { font-style: normal; color: var(--ink-dim); }
+table.bk-cmp em.up { color: #f3b46a; } table.bk-cmp em.down { color: #8fb4e8; }
+.bk-cmp-recipe { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 12px; }
+.bk-cmp-recipe ol { padding-left: 18px; margin: 4px 0; line-height: 1.6; }
+.ex-row { display: grid; grid-template-columns: 70px 1fr 120px 60px; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; }
+.ex-row input { width: 100%; }
+.ex-row small { color: var(--ink-dim); }
+.ex-add { display: flex; gap: 6px; margin: 8px 0 12px; }
+.ex-add select { flex: 1; background: rgba(255,255,255,0.08); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.ex-add select option { color: #111; }
+.ex-add button { border: 1px solid var(--gold-line); background: transparent; border-radius: 10px; padding: 8px 12px; }
+.dp-save { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.dp-save .primary { flex: 1 1 auto; margin: 0; padding: 12px; font-size: 13px; }
+.dp-save button:not(.primary) { border: 1px solid var(--gold-line); background: transparent; border-radius: 999px; padding: 10px 14px; font-size: 13px; }
+@media (max-width: 720px), (max-height: 460px) {
+  #bk-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+  .ex-row { grid-template-columns: 56px 1fr 100px; }
+  .ex-row small { display: none; }
+  .bk-cmp-recipe { grid-template-columns: 1fr; }
+}

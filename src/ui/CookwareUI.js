@@ -5,6 +5,7 @@ import { sfx } from '../audio/Sfx.js';
 import { tasteBarsHTML } from './SeasonUI.js';
 import { amountLabel, spoonLabel } from '../cooking/Taste.js';
 import { INGREDIENT_MAP } from '../data/ingredients.js';
+import { logStep } from '../cooking/Recipe.js';
 
 // ---------------------------------------------------------------------------
 // フライパン・鍋の画面（第4段階）：火力・油/水・中に入っている食材の様子
@@ -55,6 +56,7 @@ export class CookwareUI {
       if (!b || !this.cw) return;
       const t = b.dataset.liquid;
       this.cw.setLiquid(t === 'none' ? null : t);
+      logStep({ oil: `${this.cw.name}に油を大さじ1ひく`, deepOil: `${this.cw.name}に揚げ油を500ml入れる`, water: `${this.cw.name}に水を1.5L入れる`, none: `${this.cw.name}の油・水を捨てる` }[t], { cw: this.cw });
       sfx(t === 'none' ? 'trash' : 'take');
       const msg = { oil: '油を大さじ1（約12g）ひきました', deepOil: '揚げ油を500ml入れました', water: '水を1.5L入れました', none: '中の液体を捨てました' }[t];
       this.game.ui.toast(msg, 1800);
@@ -68,6 +70,7 @@ export class CookwareUI {
       if (a === 'stir') this.cw.stir();
       if (a === 'auto') {
         this.cw.autoStir = !this.cw.autoStir;
+        if (this.cw.autoStir) logStep('炒め続ける（混ぜながら加熱）', { cw: this.cw });
         this.game.ui.toast(this.cw.autoStir ? '炒め続けます（自動で混ぜる）' : '炒めるのをやめました', 1500);
       }
       if (a === 'lid') {

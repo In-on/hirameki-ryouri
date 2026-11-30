@@ -3,7 +3,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Interactable, hitBox } from '../interaction/Interactable.js';
 import { heatItem, cookState, applyCookLook, SIM_SPEED } from './Heating.js';
 import { cookLoop, sfx } from '../audio/Sfx.js';
-import { dishTaste, SEASONING } from './Taste.js';
+import { dishTaste, SEASONING, recipeAmount } from './Taste.js';
+import { logStep, mark } from './Recipe.js';
+import { INGREDIENT_MAP } from '../data/ingredients.js';
 
 // ---------------------------------------------------------------------------
 // 調理器具（第4段階）：フライパン・鍋。IH の上にのっていて、火力を変えて加熱する。
@@ -101,6 +103,8 @@ export class Cookware {
   constructor(game, kind, burner, yaw = 0) {
     this.game = game;
     this.kind = kind;
+    this.id = kind;           // レシピの記録用
+    this.sessionStart = 0;    // 前に盛り付けた時の記録の位置
     this.name = kind === 'pan' ? 'フライパン' : '鍋';
     this.object = kind === 'pan' ? panModel() : potModel();
     this.object.position.copy(burner);
@@ -169,6 +173,9 @@ export class Cookware {
   get heatName() { return HEAT_LEVELS[this.heat]; }
 
   setHeat(level) {
+    if (level !== this.heat) {
+      logStep(level ? `${this.name}の火加減を${HEAT_LEVELS[level]}火にする` : `${this.name}の火を止める`, { cw: this, merge: 'heat' });
+    }
     this.heat = level;
     if (level > 0 && !this.sound) this.sound = cookLoop(this.kind === 'pot' ? 'boil' : 'sizzle');
   }
@@ -266,6 +273,7 @@ export class Cookware {
   // ---------------------------------------------------------------- 第5段階：味付け
   /** 調味料を入れる（g） */
   addSeasoning(id, g) {
+    logStep(`${INGREDIENT_MAP[id].name}を${recipeAmount(id, g)}${this.name}に入れる`, { cw: this });
     const s = this.seasonings.find((x) => x.id === id);
     if (s) s.g += g;
     else this.seasonings.push({ id, g });
@@ -301,6 +309,7 @@ export class Cookware {
     if (!this.items.length && !this.seasonings.length) { if (!auto) this.game.ui.toast(`${this.name}が空です`, 1400); return; }
     this.stirCount++;
     this.lastStir = performance.now() / 1000;
+    if (!auto) logStep('混ぜる', { cw: this, merge: 'stir', count: (n) => `混ぜる（${n}回）` });
     const c = this.object.position;
     const R = this.innerR * this.S * 0.55;
     for (const it of this.items) {
@@ -325,6 +334,7 @@ export class Cookware {
     if (!this.lidMesh) return;
     this.lid = on;
     this.lidMesh.visible = on;
+    logStep(on ? 'ふたをして煮込む' : 'ふたを取る', { cw: this });
     sfx(on ? 'lid' : 'lidOff');
   }
 
