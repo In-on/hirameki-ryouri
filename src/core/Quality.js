@@ -18,10 +18,11 @@ export const TIERS = {
     envSize: 128,
     rectLights: 'important',
     extraSpots: false,
+    roundSegments: 1,
   },
   medium: {
     tier: 'medium',
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 1.25,  // スマホ：画素を減らすのが一番効く
     textureSize: 512,
     anisotropy: 4,
     shadows: true,
@@ -30,10 +31,11 @@ export const TIERS = {
     postFX: true,
     bloom: true,
     ao: false,
-    msaa: 4,
+    msaa: 2,
     envSize: 256,
     rectLights: 'important',
-    extraSpots: true,
+    extraSpots: false,    // ライトの数を減らす（1ピクセルごとの計算が軽くなる）
+    roundSegments: 1,
   },
   high: {
     tier: 'high',

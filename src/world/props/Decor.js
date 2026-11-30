@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Inspectable, hitBox } from '../../interaction/Interactable.js';
 import { DIM, shakerDoor } from './Cabinetry.js';
 import { rng } from '../../materials/noise.js';
+import { figWidth, monsteraWidth } from '../../materials/plantTextures.js';
 
 // ---------------------------------------------------------------------------
 // 食器・瓶などの小物（ローカル座標で配置）
@@ -236,24 +237,112 @@ export function vaseBranches(ctx, seed = 4) {
 }
 
 /** 床置きの観葉植物 */
-export function floorPlant(ctx, x, z) {
+/**
+ * 1枚の葉の形（付け根が原点、+y が先端、+z が葉の表）。主脈で少し折れ、先が垂れ、縁が波打つ
+ */
+function leafGeometry(len, wid, { fold = 0.25, droop = 0.18, wave = 0.006, shape = null } = {}) {
+  const g = new THREE.PlaneGeometry(wid, len, 4, 12);
+  g.translate(0, len / 2, 0);
+  const p = g.attributes.position, uvs = g.attributes.uv;
+  // 板を葉の輪郭に合わせて細める（四角い板だと透明な所まで描くので、重い・影がおかしくなる）
+  if (shape) {
+    for (let i = 0; i < p.count; i++) {
+      const t = THREE.MathUtils.clamp(p.getY(i) / len, 0, 1), u = p.getX(i) / (wid / 2); // 誤差でマイナスになると形の式が NaN になる
+      const w = Math.min(1, shape(t) * 1.06 + 0.02);
+      p.setX(i, u * w * wid / 2);
+      uvs.setX(i, 0.5 + u * w * 0.5);
+    }
+  }
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i);
+    const t = y / len, u = x / (wid / 2);
+    const z = fold * Math.abs(x) - droop * len * t * t + Math.sin(t * 11 + u * 2) * wave * Math.abs(u);
+    p.setXYZ(i, x, y * (1 - droop * 0.3 * t), z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 葉を「向き dir（先端の方向）」「表の向き up」で、位置 pos に置く行列 */
+function leafMatrix(pos, dir, up) {
+  const Y = dir.clone().normalize();
+  const Z = up.clone().addScaledVector(Y, -up.dot(Y)).normalize();
+  const X = new THREE.Vector3().crossVectors(Y, Z).normalize();
+  return new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(pos);
+}
+
+function addLeaf(b, mat, pos, dir, up, len, wid, opts) {
+  const g = leafGeometry(len, wid, opts);
+  g.applyMatrix4(leafMatrix(pos, dir, up));
+  b.add(mat, g, 0, 0, 0, { uv: false });
+}
+
+function tube(b, mat, points, radius, seg = 8) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  b.add(mat, new THREE.TubeGeometry(curve, seg, radius, 6, false), 0, 0, 0, { uv: false });
+  return curve;
+}
+
+/**
+ * 床置きの観葉植物。type：'fig'（カシワバゴム：幹があり、バイオリン形の大きな葉）
+ *                     　'monstera'（モンステラ：根元から長い茎、切れ込みのある大きな葉）
+ */
+export function floorPlant(ctx, x, z, type = 'fig') {
   const { b } = ctx;
   b.push(x, 0, z);
-  b.add('plantPot', lathe([[0.001, 0], [0.14, 0], [0.18, 0.5], [0.17, 0.5], [0.13, 0.02], [0.001, 0.02]], 28), 0, 0, 0, { uv: false });
-  b.cylinder('soil', 0.17, 0.17, 0.01, 0, 0.47, 0, { segments: 20 });
-  const r = rng(12);
-  for (let i = 0; i < 26; i++) {
-    const a = r() * Math.PI * 2;
-    const h = 0.5 + r() * 0.65;
-    const lean = 0.05 + r() * 0.35;
-    const start = new THREE.Vector3(Math.cos(a) * 0.03, 0.48, Math.sin(a) * 0.03);
-    const end = new THREE.Vector3(Math.cos(a) * lean, 0.48 + h, Math.sin(a) * lean);
-    const curve = new THREE.QuadraticBezierCurve3(start, start.clone().lerp(end, 0.5).setY(0.48 + h * 0.6), end);
-    b.add('stem', new THREE.TubeGeometry(curve, 5, 0.005, 4, false), 0, 0, 0, { uv: false });
-    const g = new THREE.PlaneGeometry(0.11, 0.3);
-    g.translate(0, 0.15, 0);
-    setAtlasUV(g, Math.floor(r() * 4));
-    b.add('leaf', g, end.x, end.y - 0.05, end.z, { uv: false, rotY: -a + Math.PI / 2, rotX: -0.25 - r() * 0.6 });
+  // 鉢（つや消しの陶器）と土
+  b.add('planter', lathe([[0.001, 0], [0.13, 0], [0.16, 0.06], [0.175, 0.42], [0.18, 0.44], [0.165, 0.44], [0.155, 0.08], [0.001, 0.08]], 32), 0, 0, 0, { uv: false });
+  b.cylinder('soil', 0.163, 0.163, 0.01, 0, 0.415, 0, { segments: 24 });
+  const r = rng(type === 'fig' ? 12 : 31 + Math.round(x * 10));
+  const UP = new THREE.Vector3(0, 1, 0);
+  const soilY = 0.42;
+  if (type === 'fig') {
+    // 幹（少し曲がる）と、上の方で分かれる2本の枝
+    const trunk = tube(b, 'bark', [new THREE.Vector3(0, soilY - 0.02, 0), new THREE.Vector3(0.02, 0.8, 0.01), new THREE.Vector3(-0.01, 1.15, 0.02), new THREE.Vector3(0.015, 1.45, -0.01)], 0.017, 10);
+    const branches = [trunk];
+    for (const [a, h] of [[0.6, 0.95], [3.4, 1.12]]) {
+      const s = trunk.getPoint((h - soilY) / (1.45 - soilY));
+      const e = s.clone().add(new THREE.Vector3(Math.cos(a) * 0.22, 0.32, Math.sin(a) * 0.22));
+      branches.push(tube(b, 'bark', [s, s.clone().lerp(e, 0.5).add(new THREE.Vector3(0, 0.05, 0)), e], 0.009, 6));
+    }
+    // 葉：らせん状に互い違い（137.5°）。上ほど上向き・小さめ
+    let ang = 0;
+    branches.forEach((c, bi) => {
+      const n = bi === 0 ? 16 : 10;
+      for (let i = 0; i < n; i++) {
+        const t = (bi === 0 ? 0.4 : 0.15) + (i / n) * (bi === 0 ? 0.6 : 0.85);
+        const p = c.getPoint(t);
+        ang += 2.4;
+        const top = t > 0.85;
+        const elev = top ? 0.7 + r() * 0.5 : 0.05 + r() * 0.5;
+        const out = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
+        const dir = out.clone().multiplyScalar(Math.cos(elev)).add(new THREE.Vector3(0, Math.sin(elev), 0));
+        const len = (top ? 0.21 : 0.28) + r() * 0.1;
+        // 短い葉柄
+        const base = p.clone().addScaledVector(dir, 0.035);
+        tube(b, 'petiole', [p, p.clone().lerp(base, 0.5).add(new THREE.Vector3(0, 0.008, 0)), base], 0.003, 3);
+        const up = UP.clone().addScaledVector(out, -0.35);
+        addLeaf(b, 'leafFig', base, dir, up, len, len * 0.62, { fold: 0.18, droop: 0.12 + r() * 0.1, wave: 0.005, shape: figWidth });
+      }
+    });
+  } else {
+    // モンステラ：根元から放射状に伸びる長い茎の先に、大きな葉が垂れ下がる
+    const n = 13;
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.4 + r() * 0.4;
+      const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      const L = 0.45 + r() * 0.45;
+      const lean = 0.25 + r() * 0.55;
+      const s = new THREE.Vector3(Math.cos(a) * 0.02, soilY, Math.sin(a) * 0.02);
+      const e = s.clone().addScaledVector(out, L * Math.sin(lean)).add(new THREE.Vector3(0, L * Math.cos(lean), 0));
+      const mid = s.clone().lerp(e, 0.5).add(new THREE.Vector3(0, L * 0.12, 0));
+      const c = tube(b, 'petiole', [s, mid, e], 0.0055, 8);
+      const tan = c.getTangent(1);
+      // 葉は茎の先から外へ、少し下向きに垂れる
+      const dir = out.clone().multiplyScalar(0.85).add(new THREE.Vector3(0, tan.y * 0.3 - 0.15 - r() * 0.2, 0));
+      const len = 0.38 + r() * 0.16;
+      addLeaf(b, 'leafMonstera', e, dir, UP.clone().addScaledVector(out, 0.15), len, len * 0.95, { fold: 0.12, droop: 0.22 + r() * 0.12, wave: 0.008, shape: monsteraWidth });
+    }
   }
   b.add('contactShadow', new THREE.PlaneGeometry(0.6, 0.6), 0, 0.003, 0, { rotX: -Math.PI / 2, uv: false });
   b.pop();

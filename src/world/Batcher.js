@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const _n = new THREE.Vector3();
+// 角丸の細かさ。スマホ（中・低画質）は 1 にして三角形を約1/3に減らす
+let ROUND_SEGMENTS = 2;
+export function setRoundSegments(n) { ROUND_SEGMENTS = n; }
 const _p = new THREE.Vector3();
 
 /**
@@ -92,7 +95,7 @@ export class Batcher {
   box(mat, sx, sy, sz, x, y, z, o = {}) {
     let g;
     if (o.radius && o.radius > 0) {
-      g = new RoundedBoxGeometry(sx, sy, sz, 2, Math.min(o.radius, sx / 2, sy / 2, sz / 2));
+      g = new RoundedBoxGeometry(sx, sy, sz, ROUND_SEGMENTS, Math.min(o.radius, sx / 2, sy / 2, sz / 2));
     } else {
       g = new THREE.BoxGeometry(sx, sy, sz);
     }

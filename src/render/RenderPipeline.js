@@ -32,7 +32,7 @@ export class RenderPipeline {
 
     this.basePixelRatio = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio);
     this.pixelRatio = this.basePixelRatio;
-    this.minPixelRatio = Math.max(0.6, this.basePixelRatio * 0.6);
+    this.minPixelRatio = Math.max(0.55, this.basePixelRatio * 0.55);
     r.setPixelRatio(this.pixelRatio);
     this.composer = null;
     this._fpsAccum = 0;
@@ -65,7 +65,9 @@ export class RenderPipeline {
       this.composer.addPass(ao);
     }
     if (q.bloom) {
-      const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.55, 0.92);
+      // ブルームは縮小した画像で計算する（スマホは 1/4 でさらに軽く）
+      const div = q.tier === 'high' ? 2 : 4;
+      const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / div, size.y / div), 0.32, 0.55, 0.92);
       this.composer.addPass(bloom);
     }
     this.composer.addPass(new OutputPass());
@@ -105,12 +107,12 @@ export class RenderPipeline {
     this.fps = fps;
     this._fpsAccum = 0;
     this._fpsFrames = 0;
-    if (fps < 45) { this._lowTime += 0.5; this._highTime = 0; }
+    if (fps < 50) { this._lowTime += 0.5; this._highTime = 0; }
     else if (fps > 58) { this._highTime += 0.5; this._lowTime = 0; }
     else { this._lowTime = 0; this._highTime = 0; }
 
     let next = this.pixelRatio;
-    if (this._lowTime >= 1.5 && this.pixelRatio > this.minPixelRatio) next = Math.max(this.minPixelRatio, this.pixelRatio - 0.15);
+    if (this._lowTime >= 1 && this.pixelRatio > this.minPixelRatio) next = Math.max(this.minPixelRatio, this.pixelRatio - 0.15);
     else if (this._highTime >= 4 && this.pixelRatio < this.basePixelRatio) next = Math.min(this.basePixelRatio, this.pixelRatio + 0.1);
     if (next !== this.pixelRatio) {
       this.pixelRatio = next;

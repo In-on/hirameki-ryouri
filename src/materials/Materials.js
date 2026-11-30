@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { plantLeafTextures, barkTexture } from './plantTextures.js';
 
 // ---------------------------------------------------------------------------
 // マテリアル（素材）ライブラリ。
@@ -98,6 +99,19 @@ export function createMaterials(tex, quality) {
     leaf: new THREE.MeshStandardMaterial({
       map: d.leaf, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55,
     }),
+    // 観葉植物（カシワバゴム・モンステラ）：葉脈の凹凸とつや
+    ...(() => {
+      const fig = plantLeafTextures('fig', hq ? 512 : 256), mon = plantLeafTextures('monstera', hq ? 512 : 256);
+      const bark = barkTexture();
+      bark.repeat.set(1, 6);
+      return {
+        leafFig: new THREE.MeshStandardMaterial({ map: fig.map, bumpMap: fig.bump, bumpScale: 1.5, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.38 }),
+        leafMonstera: new THREE.MeshStandardMaterial({ map: mon.map, bumpMap: mon.bump, bumpScale: 1.5, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.45 }),
+        bark: new THREE.MeshStandardMaterial({ map: bark, roughness: 0.85 }),
+        petiole: new THREE.MeshStandardMaterial({ color: 0x55782f, roughness: 0.5 }),
+        planter: new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.55 }),
+      };
+    })(),
     rubberBlack: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.75 }),
     plasticBlack: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.3, metalness: 0.2 }),
     fabric: new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.95 }),

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Batcher } from './Batcher.js';
+import { bunShelf, chickenShelf, odenPot } from './StoreFood.js';
 
 // ---------------------------------------------------------------------------
 // おかいもの：狭めのコンビニエンスストア（別の3D空間。まだ買い物の機能は無い）。
@@ -432,16 +433,23 @@ export function buildStore(quality) {
   const lblMats = [];
   for (const [kind, z] of cases) {
     const w = 0.82, d = 0.5, h = 0.72;
+    const oden = kind === 'oden';
     b.push(cx, C.h, z, -Math.PI / 2); // ローカル +z がお客さん側（-x）
     b.box('steel', w, 0.06, d, 0, 0.03, 0);
-    b.box('steel', w, 0.05, d, 0, h - 0.025, 0);
-    for (const sx of [-w / 2 + 0.015, w / 2 - 0.015]) for (const sz of [-d / 2 + 0.015, d / 2 - 0.015]) b.box('steel', 0.03, h, 0.03, sx, h / 2, sz);
-    for (let i = 0; i < 3; i++) b.box('steel', w - 0.04, 0.01, d - 0.04, 0, 0.08 + i * 0.21, 0);
-    b.box('steel', w, 0.13, 0.04, 0, h + 0.07, d / 2 - 0.04); // 札の枠
+    if (oden) {
+      // おでん：カウンターにじかに置く保温鍋（上から中が見える）。札は後ろの2本の柱で支える
+      for (const sx of [-w / 2 + 0.03, w / 2 - 0.03]) b.box('steel', 0.02, h + 0.1, 0.02, sx, (h + 0.1) / 2, -d / 2 + 0.02);
+      b.box('steel', w, 0.13, 0.04, 0, h + 0.07, -d / 2 + 0.02);
+    } else {
+      b.box('steel', w, 0.05, d, 0, h - 0.025, 0);
+      for (const sx of [-w / 2 + 0.015, w / 2 - 0.015]) for (const sz of [-d / 2 + 0.015, d / 2 - 0.015]) b.box('steel', 0.03, h, 0.03, sx, h / 2, sz);
+      for (let i = 0; i < 3; i++) b.box('steel', w - 0.04, 0.01, d - 0.04, 0, 0.08 + i * 0.21, 0);
+      b.box('steel', w, 0.13, 0.04, 0, h + 0.07, d / 2 - 0.04); // 札の枠
+    }
     b.pop();
     // 札（ぼかした文字）
     const lbl = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, 0.11), new THREE.MeshBasicMaterial({ map: labelTexture(['#fff1a6', '#f7d25a'], '#d6372a', kind === 'bun' ? 6 : 4, kind.length * 13), toneMapped: false }));
-    lbl.position.set(cx - d / 2 + 0.015, C.h + h + 0.07, z);
+    lbl.position.set(oden ? cx + d / 2 - 0.045 : cx - d / 2 + 0.015, C.h + h + 0.07, z);
     lbl.rotation.y = -Math.PI / 2;
     scene.add(lbl);
     lblMats.push(lbl);
@@ -450,47 +458,24 @@ export function buildStore(quality) {
     items.position.set(cx, C.h, z);
     items.rotation.y = -Math.PI / 2;
     scene.add(items);
-    for (let shelf = 0; shelf < 3; shelf++) {
-      const y = 0.09 + shelf * 0.21;
-      if (kind === 'bun') {
-        const geo = new THREE.SphereGeometry(0.072, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-        geo.scale(1, 0.8, 1);
-        const mat = new THREE.MeshStandardMaterial({ color: 0xf8f5ee, roughness: 0.55 });
-        for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(geo, mat); m.position.set(-0.24 + i * 0.24, y, 0); items.add(m); }
-      } else if (kind === 'chicken') {
-        const mat = new THREE.MeshStandardMaterial({ color: 0xc77c30, roughness: 0.75 });
-        for (let i = 0; i < 4; i++) {
-          const geo = new THREE.IcosahedronGeometry(0.055, 1);
-          const p = geo.attributes.position;
-          for (let k = 0; k < p.count; k++) { const s = 1 + Math.sin(k * 7.1 + i) * 0.16; p.setXYZ(k, p.getX(k) * s * 1.2, p.getY(k) * s * 0.45, p.getZ(k) * s); }
-          geo.computeVertexNormals();
-          const m = new THREE.Mesh(geo, mat); m.position.set(-0.27 + i * 0.18, y + 0.02, (i % 2) * 0.05 - 0.02); m.rotation.y = i; items.add(m);
-        }
-      } else {
-        // おでん：四角い鍋の仕切りと、だし・具
-        if (shelf === 0) {
-          const pot = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.09, 0.4), M.steel); pot.position.set(0, y + 0.045, 0); items.add(pot);
-          const broth = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.005, 0.36), new THREE.MeshStandardMaterial({ color: 0xc08a3e, roughness: 0.1 })); broth.position.set(0, y + 0.085, 0); items.add(broth);
-          const colors = [0xf2e8cc, 0xd9b37a, 0x8a5a2e, 0xf6f0e0, 0xb87a3a];
-          for (let i = 0; i < 10; i++) {
-            const m = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 8), new THREE.MeshStandardMaterial({ color: colors[i % 5], roughness: 0.4 }));
-            m.position.set(-0.3 + (i % 5) * 0.15, y + 0.085, i < 5 ? -0.08 : 0.08); m.scale.y = 0.6; items.add(m);
-          }
-        } else {
-          const cup = new THREE.MeshStandardMaterial({ color: 0xf0ede4, roughness: 0.5 });
-          for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.07, 14), cup); m.position.set(-0.27 + i * 0.18, y + 0.035, 0); items.add(m); }
-        }
-      }
+    // 中身（実物に近い形と色：StoreFood.js）
+    for (let shelf = 0; shelf < (oden ? 0 : 3); shelf++) {
+      const y = 0.085 + shelf * 0.21;
+      if (kind === 'bun') bunShelf(items, ['curry', 'pizza', 'meat'][shelf], y, quality.tier);
+      else if (kind === 'chicken') chickenShelf(items, y, quality.tier, shelf * 2.3);
     }
+    if (oden) odenPot(items, 0.06);
     // ケースの中の明かり（温かい色）とガラス
+    if (!oden) {
     const warm = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, 0.02), new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }));
     warm.position.set(cx, C.h + h - 0.06, z);
     warm.rotation.x = Math.PI / 2;
     scene.add(warm);
-    const gl = new THREE.Mesh(new THREE.BoxGeometry(d, h - 0.1, w - 0.04), new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.05, transparent: true, opacity: 0.12, depthWrite: false }));
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(d, h - 0.1, w - 0.04), new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.05, transparent: true, opacity: 0.05, depthWrite: false }));
     gl.position.set(cx, C.h + h / 2, z);
     gl.renderOrder = 2;
     scene.add(gl);
+    }
     // 看板（右の壁の上）
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.55), new THREE.MeshBasicMaterial({ map: signTexture(kind), toneMapped: false, color: 0xe8e8e8 }));
     sign.position.set(S.x1 - 0.045, 2.13, z);
@@ -533,8 +518,9 @@ export function buildStore(quality) {
 
   // ---- 照明：明るい蛍光灯の店内 ----
   scene.add(new THREE.HemisphereLight(0xffffff, 0xb9ad98, 0.55));
-  for (const z of [-3.6, -1.3, 1.0, 3.3]) {
-    const l = new THREE.RectAreaLight(0xfffbf4, hq ? 3.2 : 2.8, 5.6, 0.35);
+  // 面光源は1ピクセルごとの計算が重いので、スマホは2つにまとめる（そのぶん大きく・明るく）
+  for (const z of hq ? [-3.6, -1.3, 1.0, 3.3] : [-2.45, 2.15]) {
+    const l = new THREE.RectAreaLight(0xfffbf4, hq ? 3.2 : 4.2, 5.6, hq ? 0.35 : 0.5);
     l.position.set(-0.6, S.h - 0.07, z);
     l.lookAt(-0.6, 0, z);
     scene.add(l);

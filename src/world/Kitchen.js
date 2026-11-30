@@ -161,10 +161,10 @@ export function buildKitchen(M) {
   // 左の壁の大きな窓（z 1.75〜4.85、床から 2.7m）
   b.push(ROOM.x0, 0, WINDOW.z1, Math.PI / 2); bigWindow(ctx, WINDOW.z1 - WINDOW.z0, WINDOW.h); b.pop();
   trashCan(ctx, 3.25, 1.65);
-  floorPlant(ctx, 3.2, 4.6);
+  floorPlant(ctx, 3.2, 4.6, 'monstera');
   b.push(ROOM.x1, 1.55, 3.0, -Math.PI / 2); painting(ctx, 0.62, 0.46); b.pop();
 
-  b.build(root, { noShadow: ['led', 'downlight', 'pendantGlass', 'shelfLed', 'indicator', 'leaf', 'windowGlass', 'jarGlass'] });
+  b.build(root, { noShadow: ['led', 'downlight', 'pendantGlass', 'shelfLed', 'indicator', 'leaf', 'leafFig', 'leafMonstera', 'windowGlass', 'jarGlass'] });
 
   return {
     root,

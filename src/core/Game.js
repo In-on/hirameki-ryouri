@@ -28,6 +28,7 @@ import { createNoren } from '../world/props/Noren.js';
 import { RiceCooker } from '../cooking/RiceCooker.js';
 import { ArrangeUI } from '../ui/ArrangeUI.js';
 import { buildStore } from '../world/Store.js';
+import { setRoundSegments } from '../world/Batcher.js';
 import { Cutting } from '../cooking/Cutting.js';
 import { canCut } from '../cooking/CutProfiles.js';
 
@@ -74,6 +75,7 @@ export class Game {
     // ---- キッチンの組み立て ----
     ui.setProgress(0.65, 'キッチンを組み立てています…');
     await nextFrame();
+    setRoundSegments(this.quality.roundSegments ?? 2);
     this.kitchen = buildKitchen(materials);
     this.scene.add(this.kitchen.root);
     buildCityscape(this.scene, { windowX: -3.6, quality: this.quality });
@@ -429,7 +431,9 @@ export class Game {
     if (this.started && this.cookware) {
       let moved = false;
       for (const cw of this.cookware) { cw.update(dt); if (cw.items.length && cw.temp > 40) moved = true; }
-      if (moved) this.pipeline.requestShadowUpdate();
+      // 加熱中の縮みは少しずつなので、影の描き直しは 0.4 秒に1回で十分（毎フレームだと重い）
+      this._cookShadowT = (this._cookShadowT || 0) + dt;
+      if (moved && this._cookShadowT > 0.4) { this._cookShadowT = 0; this.pipeline.requestShadowUpdate(); }
       this.cookwareUI.update(dt);
     }
     this.pipeline.render(dt);

@@ -104,5 +104,7 @@ Three.js + Vite。画像生成AI・有料API・外部アセットは使わず、
 - 切った後のモデル（CutModels）はまだコード製。Blender 製の見た目に合わせて色（CUT_PROFILES の skin/flesh）を調整するのが今後の課題。
 - ブラウザのタブが裏にあると requestAnimationFrame が止まる。読み込み待ちはタイマー併用済み。自動テストではゲームループが止まるので `window.game._frame()` を手動で呼ぶと確認しやすい。
 - 新しい静的な物は Batcher に追加。動く物（扉・食材）は個別メッシュにして、動いたら影の更新を要求する。
-- スマホの描画負荷：medium で約50ドローコール・約18万三角形。三角形・ライト・透明物を増やしすぎない。
+- スマホの描画負荷（medium）：キッチン約116ドローコール・約13万三角形・ライト10個、コンビニ約81・約5万。軽くするために medium は画素比 1.25・MSAA 2・ブルーム 1/4 解像度・extraSpots なし（スポット→点光源1つ）・角丸 roundSegments 1（Batcher.setRoundSegments）・コンビニの面光源2つ。加熱中の影の描き直しは 0.4 秒に1回。ライト（特に RectAreaLight）・三角形・透明物を増やしすぎない。
+- 観葉植物（Decor.floorPlant(ctx,x,z,'fig'|'monstera')）：葉の質感は materials/plantTextures.js（Canvas で輪郭・葉脈・バンプ）。葉の板は輪郭の幅（figWidth/monsteraWidth）に合わせて細めてある（四角い板だと AO で白い四角が出る）。葉は影を落とさない（noShadow）。
+- コンビニの温かい物は world/StoreFood.js（中華まん3種・フライドチキン・おでん鍋。InstancedMesh）。
 - Unity 版（このフォルダの1つ上の Assets/ 等）は初期に作った別物で、現在は使っていない。触らない。

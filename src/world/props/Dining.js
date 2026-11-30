@@ -90,8 +90,8 @@ export function dining(ctx, cx, cz, wallZ, ceilingY) {
   b.push(0, 1.65, 0.01); painting(ctx, 1.1, 0.7); b.pop();
   b.pop();
   b.pop();
-  floorPlant(ctx, cx - 2.7, wallZ + 0.45);
-  floorPlant(ctx, cx + 2.7, wallZ + 0.45);
+  floorPlant(ctx, cx - 2.7, wallZ + 0.45, 'fig');
+  floorPlant(ctx, cx + 2.7, wallZ + 0.45, 'monstera');
   ctx.addCollider(cx - 2.95, cx - 2.45, wallZ, wallZ + 0.7);
   ctx.addCollider(cx + 2.45, cx + 2.95, wallZ, wallZ + 0.7);
   return {
