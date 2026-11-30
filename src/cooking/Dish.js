@@ -127,6 +127,13 @@ export class Dish {
 /** 料理の名前を、具・調理法・味付けから考える（例：鶏肉と玉ねぎの照り焼き） */
 export function dishTitle(foods, seasonings) {
   if (!foods.length) return 'お皿';
+  // 炊いたご飯：ご飯だけなら「ご飯」、おかずと一緒なら「〇〇とご飯」
+  const rice = foods.filter((f) => f.cook?.rice);
+  if (rice.length) {
+    const others = foods.filter((f) => !f.cook?.rice);
+    if (!others.length) return seasonings.some((s) => s.id === 'salt' && s.g >= 0.3) ? '塩ご飯' : 'ご飯';
+    return `${dishTitle(others, seasonings)}とご飯`;
+  }
   const byW = new Map();
   for (const f of foods) byW.set(f.ingredient.id, (byW.get(f.ingredient.id) || 0) + f.weight);
   const main = [...byW.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => INGREDIENT_MAP[id].name);

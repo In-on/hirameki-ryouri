@@ -71,6 +71,12 @@ export class RenderPipeline {
     this.composer.addPass(new OutputPass());
   }
 
+  /** 描く場所（シーン）を切り替える（キッチン ⇔ コンビニ） */
+  setScene(scene) {
+    this.scene = scene;
+    if (this.composer) for (const p of this.composer.passes) if ('scene' in p) p.scene = scene;
+  }
+
   resize(w, h) {
     this.renderer.setSize(w, h, false);
     if (this.composer) {

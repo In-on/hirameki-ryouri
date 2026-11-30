@@ -179,6 +179,10 @@ export function buildKitchen(M) {
     burners: isl.burners,
     sink: { spout: ctx.sinkSpout, bottom: ctx.sinkBottom, hit: sinkHit },
     diningTable: din.tableTop,
+    // 炊飯器（水道の手前のカウンター。正面は部屋の中央向き）
+    riceCookerSpot: { position: new THREE.Vector3(ROOM.x1 - 0.32, DIM.counterTop, 0.02), yaw: -Math.PI / 2 },
+    // おかいもの（コンビニ）へのドア：奥の壁の出入口の前
+    shopDoor: new THREE.Vector3(2.75 - 0.45, 0, ROOM.z1), // exitDoor は x=2.75 から -x へ幅0.9m
     // 通り道の暖簾を掛ける所（梁のキッチン側の下）
     noren: { x: 0, y: ROOM.ceiling - 0.3, z: KITCHEN_Z0 + 0.28 + 0.38 + 0.03, width: 1.62 },
     plateSpot: new THREE.Vector3(ROOM.x1 - 0.34, DIM.counterTop, -3.45), // お皿置き場（右のカウンターの奥）

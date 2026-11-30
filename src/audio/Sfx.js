@@ -134,6 +134,8 @@ const SOUNDS = {
     [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.38]].forEach(([f, d]) => tone(t + d, { freq: f, type: 'triangle', vol: 0.07, attack: 0.01, decay: d === 0.38 ? 0.7 : 0.2 }));
   },
   /** 切り方を決めた時 */
+  // 炊飯器の炊き上がりの合図（短いオリジナルの音）
+  riceDone(t) { [784, 988, 1175, 988, 1568].forEach((f, i) => tone(t + i * 0.16, { freq: f, vol: 0.06, decay: 0.22 })); },
   confirm(t) { tone(t, { freq: 660, vol: 0.07, decay: 0.12 }); tone(t + 0.07, { freq: 990, vol: 0.06, decay: 0.18 }); },
 };
 

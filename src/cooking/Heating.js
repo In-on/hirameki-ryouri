@@ -43,6 +43,8 @@ export const COOK = {
   cheese: { done: 60, raw: 0xf2c64a, cooked: 0xf7cf52, shrink: [1.12, 0.6], loss: 0.05 },
   butter: { done: 40, raw: 0xe8d18f, cooked: 0xf0d070, shrink: [1.2, 0.3], loss: 0.1 },
   bread: { done: 60, raw: null, cooked: null, shrink: [1, 1], loss: 0.05 },
+  // 米：炊くと水を吸って約2.2倍の重さになる（茹で＝×0.35 なので -1.2/0.35）
+  rice: { done: 95, raw: null, cooked: null, shrink: [1, 1], loss: -1.2 / 0.35 },
 };
 const DEFAULT_COOK = { done: 75, raw: null, cooked: null, shrink: [1, 1], loss: 0.15 };
 export const cookInfo = (id) => COOK[id] || DEFAULT_COOK;

@@ -34,7 +34,7 @@ export class FoodItem {
     this.cut = null;       // 切った後：{ style, name, pieceCount, estCount, weights }
   }
 
-  get name() { return this.ingredient.name; }
+  get name() { return this.cook?.rice ? 'ご飯' : this.ingredient.name; }
   get onBoard() { return !!this.surface?.board; }
 }
 
@@ -343,7 +343,7 @@ export class ItemSystem {
     this.game.pipeline.requestShadowUpdate();
     sfx(s.board ? 'placeBoard' : 'place');
     if (s.judge && item.isDish && item.foods.length) {
-      setTimeout(() => this.game.dishUI.open(item, { judge: true }), 350);
+      setTimeout(() => this.game.arrangeUI.ask(item), 350); // 採点の前に「盛り付けをしますか？」
     } else if (s.judge && !item.isDish) {
       this.game.ui.toast('採点は、お皿に盛り付けた料理を置くと始まります', 2000);
     }

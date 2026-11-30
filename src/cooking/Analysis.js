@@ -148,6 +148,7 @@ export function judgeDish(dish) {
     look += avgB >= 30 && avgB <= 80 ? 4 : avgB > 100 ? -3 : 1;
   } else look += 2;
   if (dish.seasonings.some((s) => ['soy', 'ketchup', 'miso'].includes(s.id))) look += 1;
+  if (dish.arranged) look += 2; // 盛り付けを整えた
   look = Math.max(0, Math.min(15, look));
   parts.push({ name: '見た目', score: look, max: 15, comment: `食材${kinds}種類${grilled.length ? `・焼き色 ${Math.round(grilled.reduce((s, d) => s + d.brown, 0) / grilled.length)}%` : ''}` });
 

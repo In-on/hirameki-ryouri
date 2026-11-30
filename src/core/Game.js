@@ -25,6 +25,9 @@ import { Music } from '../audio/Music.js';
 import { sfx, setVolumes, audioContext } from '../audio/Sfx.js';
 import { HingedDoor } from '../interaction/Interactable.js';
 import { createNoren } from '../world/props/Noren.js';
+import { RiceCooker } from '../cooking/RiceCooker.js';
+import { ArrangeUI } from '../ui/ArrangeUI.js';
+import { buildStore } from '../world/Store.js';
 import { Cutting } from '../cooking/Cutting.js';
 import { canCut } from '../cooking/CutProfiles.js';
 
@@ -112,6 +115,9 @@ export class Game {
     // ---- 加熱（第4段階）：IH の上のフライパン・鍋 ----
     this.cookware = createCookware(this);
     // ---- ダイニングへの通り道の暖簾 ----
+    // ---- 炊飯器（水道の近く）----
+    const rcs = this.kitchen.riceCookerSpot;
+    if (rcs) this.riceCooker = new RiceCooker(this, rcs.position, rcs.yaw);
     const nr = this.kitchen.noren;
     if (nr) this.noren = createNoren(this.scene, nr.x, nr.y, nr.z, nr.width, 0.55);
     this.cookwareUI = new CookwareUI(this);
@@ -121,6 +127,11 @@ export class Game {
     this.seasonUI = new SeasonUI(this);
     // ---- 盛り付け・完成料理・審査（第6段階） ----
     this.dishUI = new DishUI(this);
+    this.arrangeUI = new ArrangeUI(this); // 採点の前の盛り付け
+    // ---- おかいもの：冷蔵庫の横のドアから、コンビニ（別の3D空間）へ ----
+    this.location = 'kitchen';
+    this.shopBtn = document.getElementById('btn-shop');
+    this.shopBtn.addEventListener('click', () => { if (this.location === 'kitchen') this.goShopping(); else this.backToKitchen(); });
     // ---- 水道（第7段階） ----
     const sk = this.kitchen.sink;
     if (sk?.spout) {
@@ -269,6 +280,7 @@ export class Game {
     items.placed = [];
     // フライパン・鍋
     for (const cw of this.cookware || []) cw.reset();
+    this.riceCooker?.reset();
     // 包丁を元の場所へ
     const ks = this.kitchen.knifeSpot;
     if (items.tool) { items.tool = null; items._handBaseX = 0.2; items._notifyTool(); }
@@ -283,13 +295,91 @@ export class Game {
     this.ui.toast('料理をリセットしました（料理図鑑はそのままです）', 2400);
   }
 
+  // ---------------------------------------------------------------- おかいもの
+  /** ドアの近くに来たら「おかいもの」／「キッチンにもどる」ボタンを出す */
+  _updateShopButton() {
+    const p = this.player.position;
+    const door = this.location === 'kitchen' ? this.kitchen.shopDoor : this.store?.exitDoor;
+    const near = !!door && Math.hypot(p.x - door.x, p.z - door.z) < 1.5 && !this._moving;
+    if (near === !this.shopBtn.hidden) return;
+    this.shopBtn.hidden = !near;
+    if (near) {
+      const back = this.location === 'store';
+      this.shopBtn.classList.toggle('back', back);
+      this.shopBtn.querySelector('span').textContent = back ? 'キッチンにもどる' : 'おかいもの';
+    }
+  }
+
+  async _fadeMove(fn) {
+    if (this._moving) return;
+    this._moving = true;
+    this.shopBtn.hidden = true;
+    this.input.keys.clear();
+    const fade = document.getElementById('fade');
+    fade.classList.add('on');
+    sfx('doorOpen');
+    await new Promise((r) => setTimeout(r, 380));
+    try { await fn(); } finally {
+      this._frame();
+      setTimeout(() => { fade.classList.remove('on'); sfx('doorClose'); this._moving = false; }, 120);
+    }
+  }
+
+  /** コンビニへ（初めての時に組み立てる） */
+  goShopping() {
+    this._fadeMove(async () => {
+      if (!this.store) {
+        this.ui.toast('コンビニへ向かっています…', 1500);
+        await nextFrame();
+        this.store = buildStore(this.quality);
+      }
+      const st = this.store;
+      this._kitchenColliders = this.player.colliders;
+      st.scene.add(this.camera);          // 手に持っている物もいっしょに
+      this.pipeline.setScene(st.scene);
+      if (!st.baked) {
+        // お店の中を写して、つやのある床・金属の映り込みに使う（一度だけ）
+        const pmrem = new THREE.PMREMGenerator(this.pipeline.renderer);
+        st.scene.environment = pmrem.fromScene(st.scene, 0.02, 0.1, 30, { size: this.quality.envSize, position: new THREE.Vector3(0, 1.5, 0) }).texture;
+        st.scene.environmentIntensity = 0.45;
+        pmrem.dispose();
+        st.baked = true;
+      }
+      this.player.colliders = st.colliders;
+      this.player.position.copy(st.spawn.position);
+      this.player.yaw = st.spawn.yaw;
+      this.player.pitch = -0.05;
+      this.location = 'store';
+      this.items.marker.visible = false;
+      this.interaction.current = null;
+      this.ui.toast('コンビニに来ました！（お買い物の機能はこれから。奥のドアでキッチンにもどれます）', 3200);
+    });
+  }
+
+  /** キッチンへもどる（冷蔵庫の横のドアの前に出る） */
+  backToKitchen() {
+    this._fadeMove(async () => {
+      this.scene.add(this.camera);
+      this.pipeline.setScene(this.scene);
+      this.player.colliders = this._kitchenColliders || this.kitchen.colliders;
+      const d = this.kitchen.shopDoor;
+      this.player.position.set(d.x, 0, d.z - 0.75);
+      this.player.yaw = 0;   // 部屋の中（-z）を向く
+      this.player.pitch = -0.05;
+      this.location = 'kitchen';
+      this.pipeline.requestShadowUpdate();
+      this.ui.toast('キッチンにもどりました', 1600);
+    });
+  }
+
   /** 冷蔵庫・詳細・設定などの画面を開いている間はゲーム操作を止める */
   get modalOpen() {
     return this.ui.settingsOpen || (this.ingredientUI && this.ingredientUI.isOpen)
       || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy)
       || (this.cookwareUI && this.cookwareUI.isOpen) || (this.knifeMode && this.knifeMode.active)
       || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen) || (this.bookUI && this.bookUI.isOpen)
-      || !document.getElementById('reset-confirm').hidden;
+      || !document.getElementById('reset-confirm').hidden
+      || (this.arrangeUI && (this.arrangeUI.isOpen || this.arrangeUI.asking));
   }
 
   openFridgePanel() {
@@ -307,11 +397,19 @@ export class Game {
       const pcAim = !this.input.touchMode && aim.active;
       if (pcAim) this.interaction.aim.set(aim.x, aim.y);
       else this.interaction.aim.set(0, 0);
-      if (this.interaction.update(dt)) this.pipeline.requestShadowUpdate();
+      if (this.location === 'kitchen' && this.interaction.update(dt)) this.pipeline.requestShadowUpdate();
       const moving = Math.hypot(this.input.move.x, this.input.move.y) > 0.1;
       this.items.update(dt, this.interaction.aim, moving);
-      this.ui.setTarget(this._currentPrompt(), this.input.touchMode, pcAim ? aim : null);
-      for (const a of this.input.consumeActions()) this._handleAction(a);
+      if (this.location === 'store') {
+        // コンビニの中：見て歩くだけ（買い物はまだできない）
+        this.ui.setTarget(null, this.input.touchMode);
+        this.items.marker.visible = false;
+        for (const a of this.input.consumeActions()) if (a === 'use' || a === 'grab') this.ui.toast('お買い物はまだできません。奥のドアからキッチンにもどれます', 2000);
+      } else {
+        this.ui.setTarget(this._currentPrompt(), this.input.touchMode, pcAim ? aim : null);
+        for (const a of this.input.consumeActions()) this._handleAction(a);
+      }
+      this._updateShopButton();
     } else if (this.started) {
       this.input.consumeActions();
       this.input.consumeLook();
@@ -323,8 +421,10 @@ export class Game {
     if (this.cutting) this.cutting.update(dt);
     if (this.knifeMode) this.knifeMode.update(dt);
     if (this.dishUI) this.dishUI.update(dt);
+    if (this.arrangeUI) this.arrangeUI.update(dt);
     if (this.sink) this.sink.update(dt);
     if (this.noren) this.noren.update(dt, this.player.position);
+    if (this.riceCooker && this.started) this.riceCooker.update(dt);
     // 加熱は画面を開いている間も進む（時間は止まらない）
     if (this.started && this.cookware) {
       let moved = false;
@@ -394,6 +494,9 @@ export class Game {
     const canPlace = items.held && items.aimSurface && surfaceOk;
     const isFood = cur && cur.kind === 'food';
     const cw = this._targetCookware(cur);
+
+    // 炊飯器：お米を入れる・炊く・ご飯を取り出す／よそう
+    if (cur && cur.kind === 'ricecooker' && action !== 'inspect') { cur.cooker.act(); return; }
 
     // フライパン・鍋を持っている時：お皿を狙う＝盛り付け、それ以外は置く
     if (items.cwHeld) {
