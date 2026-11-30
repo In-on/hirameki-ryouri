@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Batcher } from './Batcher.js';
 import { baseRun, upperRun, tallPantry, island, DIM } from './props/Cabinetry.js';
+import { dining } from './props/Dining.js';
 import { fridge, oven, coffeeMachine } from './props/Appliances.js';
 import {
   spiceRack, counterItems, dishShelving, trashCan, floorPlant, painting, bigWindow, exitDoor,
@@ -10,7 +11,9 @@ import { rng } from '../materials/noise.js';
 import { buildCuttingBoard, BOARD } from '../cooking/Tools.js';
 
 /** 部屋の寸法（m）。原点は床の中心付近。-z が「正面（レンガの壁）」 */
-export const ROOM = { x0: -3.6, x1: 3.6, z0: -4.2, z1: 5.0, ceiling: 2.8, recessCeiling: 3.05 };
+export const ROOM = { x0: -3.6, x1: 3.6, z0: -8.4, z1: 5.0, ceiling: 2.8, recessCeiling: 3.05 };
+/** キッチン部分の奥の端（ここより -z 側はダイニング。以前の正面の壁はなくした） */
+export const KITCHEN_Z0 = -4.2;
 const RECESS = { x0: -2.1, x1: 2.1, z0: -3.2, z1: 1.4 };
 export const WINDOW = { z0: 1.75, z1: 4.85, h: 2.7 };
 
@@ -65,10 +68,10 @@ export function buildKitchen(M) {
   buildCeiling(ctx, lightSpec);
 
   // ---------------- 左の壁沿い（コーヒー・調味料） ----------------
-  const leftLen = 1.4 - ROOM.z0; // z=1.4 → -4.2
+  const leftLen = 1.4 - KITCHEN_Z0; // z=1.4 → -4.2（その先はダイニングなので端に側板）
   b.push(ROOM.x0, 0, 1.4, Math.PI / 2);
-  baseRun(ctx, leftLen, { endLeft: true });
-  lightSpec.underCabinet.push({ ...upperRun(ctx, leftLen, { endLeft: true }), important: true });
+  baseRun(ctx, leftLen, { endLeft: true, endRight: true });
+  lightSpec.underCabinet.push({ ...upperRun(ctx, leftLen, { endLeft: true, endRight: true }), important: true });
   b.pop();
   b.push(ROOM.x0 + 0.05, DIM.counterTop, -3.45, Math.PI / 2); coffeeMachine(ctx); b.pop();
   b.push(ROOM.x0, 0, -2.05, Math.PI / 2); spiceRack(ctx, 0.9); b.pop();
@@ -77,14 +80,13 @@ export function buildKitchen(M) {
   b.push(ROOM.x0, 0, 1.0, Math.PI / 2); counterItems(ctx, 'bowl'); b.pop();
 
   // ---------------- 右の壁沿い（シンク） ----------------
-  const rightLen = 1.4 - ROOM.z0;
-  const sinkAt = -0.8 - ROOM.z0;
-  b.push(ROOM.x1, 0, ROOM.z0, -Math.PI / 2);
-  baseRun(ctx, rightLen, { endRight: true, sink: { x: sinkAt, w: 0.72, d: 0.42 } });
-  lightSpec.underCabinet.push({ ...upperRun(ctx, rightLen, { endRight: true }), important: true });
+  const rightLen = 1.4 - KITCHEN_Z0;
+  const sinkAt = -0.8 - KITCHEN_Z0;
+  b.push(ROOM.x1, 0, KITCHEN_Z0, -Math.PI / 2);
+  baseRun(ctx, rightLen, { endLeft: true, endRight: true, sink: { x: sinkAt, w: 0.72, d: 0.42 } });
+  lightSpec.underCabinet.push({ ...upperRun(ctx, rightLen, { endLeft: true, endRight: true }), important: true });
   b.pop();
   b.push(ROOM.x1, 0, -2.75, -Math.PI / 2); counterItems(ctx, 'boards'); b.pop();
-  b.push(ROOM.x1, 0, -3.7, -Math.PI / 2); counterItems(ctx, 'canisters'); b.pop();
   b.push(ROOM.x1, 0, 0.45, -Math.PI / 2); counterItems(ctx, 'crock'); b.pop();
   const sinkWorld = new THREE.Vector3(ROOM.x1 - 0.31, DIM.counterTop, -0.8);
   interactables.push(new Inspectable({
@@ -92,22 +94,13 @@ export function buildKitchen(M) {
     hitMeshes: [hitBox(root, 0.5, 0.25, 0.75, sinkWorld.x, sinkWorld.y - 0.05, sinkWorld.z)],
   }));
 
-  // ---------------- 正面の壁（L字の角・背の高い収納・レンガ） ----------------
-  const cornerLen = (ROOM.x1 - DIM.baseDepth) - 1.85; // 左右とも 1.13m
-  for (const [x, ends] of [[ROOM.x0 + DIM.baseDepth, {}], [1.85, {}]]) {
-    b.push(x, 0, ROOM.z0, 0);
-    baseRun(ctx, cornerLen, ends);
-    const u = upperRun(ctx, cornerLen, ends);
-    lightSpec.underCabinet.push({ ...u, important: false });
-    b.pop();
-  }
-  b.push(-1.85, 0, ROOM.z0, 0);
-  tallPantry(ctx, 1.0, 2.45, 0.62, '食材棚', fillPantry);
-  b.pop();
-  b.push(0.85, 0, ROOM.z0, 0);
-  tallPantry(ctx, 1.0, 2.45, 0.62, '収納（調理器具）', fillCookware);
-  b.pop();
-  brickFeature(ctx);
+  // ---------------- ダイニング（以前の正面の壁をなくして広げた場所） ----------------
+  const din = dining(ctx, 0, -6.45, ROOM.z0, ROOM.ceiling);
+  interactables.push(new Inspectable({
+    name: 'ダイニングテーブル', description: 'お皿に盛り付けた料理をここに置くと、審査員が味・火の通り・見た目などを採点します。',
+    hitMeshes: [hitBox(root, 1.9, 0.04, 0.9, din.tableTop.x, din.tableTop.y, din.tableTop.z)],
+  }));
+  interactables[interactables.length - 1].kind = 'surface';
 
   // ---------------- アイランド ----------------
   // 向きを逆にして、木の作業台とまな板を冷蔵庫側（+z）に向ける。IH とオーブンはレンガの壁側
@@ -156,6 +149,8 @@ export function buildKitchen(M) {
     cuttingBoard: cutting,
     knifeSpot,
     burners: isl.burners,
+    diningTable: din.tableTop,
+    plateSpot: new THREE.Vector3(ROOM.x1 - 0.34, DIM.counterTop, -3.45), // お皿置き場（右のカウンターの奥）
     anchors: { cooktop: isl.cooktop, board: isl.board, sink: sinkWorld },
   };
 }
@@ -229,7 +224,8 @@ function buildCeiling(ctx, lightSpec) {
     lightSpec.downlights.push(new THREE.Vector3(x, y - 0.01, z));
   };
   for (const z of [-3.5, -2.0, -0.5, 1.0]) { dl(-3.05, z); dl(3.05, z); }
-  dl(-1.35, -3.75); dl(1.35, -3.75); dl(0, -3.75);
+  // ダイニングの天井（テーブルの上はペンダント照明）
+  for (const x of [-2.4, 2.4]) for (const z of [-5.4, -7.5]) dl(x, z);
   for (const x of [-2.0, 0, 2.0]) { dl(x, 2.4); dl(x, 4.1); }
   for (const x of [-0.55, 0.55]) for (const z of [-1.3, 0.3]) dl(x, z, H2);
 }

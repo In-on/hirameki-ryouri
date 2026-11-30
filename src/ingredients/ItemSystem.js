@@ -7,6 +7,7 @@ import { canCut } from '../cooking/CutProfiles.js';
 import { sfx } from '../audio/Sfx.js';
 import { applyCookLook, cookState } from '../cooking/Heating.js';
 import { STATES } from '../data/ingredients.js';
+import { Dish, plateModel } from '../cooking/Dish.js';
 
 let nextUid = 1;
 
@@ -112,6 +113,9 @@ export class ItemSystem {
 
     this._setupFridgeAndTrash();
 
+    // お皿置き場（何枚でも取れる）
+    this._setupPlates();
+
     // 包丁（まな板の右に寝かせて置く）
     this.knife = new Knife();
     const ks = game.kitchen.knifeSpot;
@@ -127,6 +131,91 @@ export class ItemSystem {
     if (item) item.object.removeFromParent();
     this._showHand();
     return item;
+  }
+
+  // ---------------------------------------------------------------- お皿（第6段階）
+  _setupPlates() {
+    const spot = this.game.kitchen.plateSpot;
+    if (!spot) return;
+    const stack = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const p = plateModel();
+      p.position.y = i * 0.022;
+      stack.add(p);
+    }
+    stack.position.copy(spot);
+    stack.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+    this.scene.add(stack);
+    const sys = this;
+    class PlateStack extends Interactable {
+      interact() { sys.takePlate(); }
+    }
+    this.plateStack = new PlateStack({ name: 'お皿', verb: '取る', hitMeshes: [hitBox(stack, 0.54, 0.12, 0.54, 0, 0.06, 0)] });
+    this.interaction.add(this.plateStack);
+  }
+
+  takePlate() {
+    this._hold(new Dish());
+    sfx('take');
+    this.game.ui.toast(this.game.input.touchMode ? 'お皿を持ってフライパン・鍋を狙い「持つ」で盛り付けます' : 'お皿を持ってフライパン・鍋をクリックすると盛り付けられます', 3000);
+  }
+
+  /** 持っているお皿に、フライパン・鍋の中身を盛り付ける */
+  plateFrom(dish, cw) {
+    if (!cw.items.length) { this.game.ui.toast(`${cw.name}に盛り付ける物がありません`, 1600); return false; }
+    // たれ：フライパンは全部、鍋（汁）は具の分だけ一緒にのる
+    const foodW = cw.items.reduce((s, i) => s + i.weight, 0);
+    const share = cw.liquid === 'water' ? cw.absorb * (foodW / (foodW + cw.liquidMl)) : 1;
+    for (const s of cw.seasonings) {
+      if (s.id === 'oil' && cw.liquid !== 'water') continue; // ひいた油は鍋に残る（揚げ油の吸った分は具に入っている）
+      dish.addSeasoning(s.id, s.g * share);
+      s.g *= 1 - share;
+    }
+    cw.seasonings = cw.seasonings.filter((s) => s.g > 0.05);
+    cw._updateSauce?.();
+    for (const item of [...cw.items]) {
+      cw.removeItem(item);
+      this._detach(item);
+      dish.addFood(item);
+    }
+    this._showHand();
+    this._notify();
+    sfx('placeBoard');
+    this.game.pipeline.requestShadowUpdate();
+    this.game.ui.toast(`${dish.name}を盛り付けました（約${dish.weight}g）。ダイニングテーブルに置くと採点されます`, 3200);
+    return true;
+  }
+
+  /** 置いてあるお皿に、持っている食材をのせる */
+  addToDish(dish) {
+    const item = this._popHeld();
+    if (!item) return;
+    item.object.scale.setScalar(1);
+    if (item.cook) applyCookLook(item);
+    dish.addFood(item);
+    this._refreshInteractable(dish);
+    this._notify();
+    sfx('place');
+    this.game.ui.toast(`${item.name}をお皿にのせました（${dish.name}）`, 1800);
+  }
+
+  /** 置いてある物の当たり判定を作り直す（大きさが変わった時） */
+  _refreshInteractable(item) {
+    this._detach(item, false);
+    item.interactable = new FoodInteractable(item, this);
+    this.interaction.add(item.interactable);
+    if (!this.placed.includes(item)) this.placed.push(item);
+    this.game.pipeline.requestShadowUpdate();
+  }
+
+  /** 置いてある物を、当たり判定・一覧から外す */
+  _detach(item, removeFromList = true) {
+    if (item.interactable) {
+      this.interaction.remove(item.interactable);
+      for (const h of item.interactable.hitMeshes) h.removeFromParent();
+      item.interactable = null;
+    }
+    if (removeFromList) this.placed = this.placed.filter((p) => p !== item);
   }
 
   /** 置ける面を追加する */
@@ -185,6 +274,7 @@ export class ItemSystem {
 
   returnToFridge() {
     if (!this.held) return;
+    if (this.held.isDish) { this.game.ui.toast('お皿は冷蔵庫に戻せません。テーブルや作業台に置きましょう', 1800); return; }
     const item = this._popHeld();
     this._disposeItem(item);
     this._notify();
@@ -238,6 +328,11 @@ export class ItemSystem {
     this._notify();
     this.game.pipeline.requestShadowUpdate();
     sfx(s.board ? 'placeBoard' : 'place');
+    if (s.judge && item.isDish && item.foods.length) {
+      setTimeout(() => this.game.dishUI.open(item, { judge: true }), 350);
+    } else if (s.judge && !item.isDish) {
+      this.game.ui.toast('採点は、お皿に盛り付けた料理を置くと始まります', 2000);
+    }
     if (s.board && this.tool && canCut(item)) {
       this.game.ui.toast(this.game.input.touchMode
         ? '「調理」で包丁を構え、なぞって動かして「切る」。決まった切り方は「切り方」から'
@@ -250,6 +345,7 @@ export class ItemSystem {
   putIntoCookware(cw) {
     const top = this.held;
     if (!top) return false;
+    if (top.isDish) { this.plateFrom(top, cw); return true; }
     if (top.ingredient.category === 'seasoning') {
       this.game.ui.toast('調味料を入れるのは第5段階で追加します', 1800);
       return false;

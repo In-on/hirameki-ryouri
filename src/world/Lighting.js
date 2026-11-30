@@ -67,9 +67,11 @@ export function createLighting(scene, spec, quality) {
   spot(new THREE.Vector3(0.3, H2, 0.7), new THREE.Vector3(0.0, 0, 0.45), { intensity: 5.5, shadow: true });     // 作業台・まな板
   // 窓際（以前のテーブルの位置）
   spot(new THREE.Vector3(-2.0, H, 2.7), new THREE.Vector3(-2.05, 0, 2.7), { intensity: 10, angle: 0.7 });
+  // ダイニングテーブル（ペンダント照明の真下）。料理を審査する場所なので影あり
+  spot(new THREE.Vector3(0, H, -6.45), new THREE.Vector3(0, 0.74, -6.45), { intensity: 6, angle: 0.75, shadow: true });
   if (quality.extraSpots) {
-    // レンガの壁を上から照らす（壁の質感を見せる）
-    spot(new THREE.Vector3(0, H, -3.75), new THREE.Vector3(0, 0.6, -4.2), { intensity: 9, angle: 0.55 });
+    // サイドボードと絵を照らす
+    spot(new THREE.Vector3(0, H, -7.6), new THREE.Vector3(0, 1.2, -8.4), { intensity: 6, angle: 0.6 });
     // 食器棚
     spot(new THREE.Vector3(-0.4, H, 4.1), new THREE.Vector3(-0.4, 1.0, 5.0), { intensity: 9, angle: 0.75 });
     // 入口付近

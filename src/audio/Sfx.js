@@ -126,6 +126,10 @@ const SOUNDS = {
   /** 調味料を入れる：トクトク（液体）・サラサラ（粉） */
   pour(t) { for (let i = 0; i < 3; i++) tone(t + i * 0.09, { freq: 520 + i * 40, to: 380, vol: 0.05, decay: 0.07 }); },
   shake(t) { for (let i = 0; i < 4; i++) hiss(t + i * 0.07, { freq: 6000, q: 2, vol: 0.04, decay: 0.04 }); },
+  /** 審査の結果：小さなファンファーレ */
+  fanfare(t) {
+    [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.38]].forEach(([f, d]) => tone(t + d, { freq: f, type: 'triangle', vol: 0.07, attack: 0.01, decay: d === 0.38 ? 0.7 : 0.2 }));
+  },
   /** 切り方を決めた時 */
   confirm(t) { tone(t, { freq: 660, vol: 0.07, decay: 0.12 }); tone(t + 0.07, { freq: 990, vol: 0.06, decay: 0.18 }); },
 };

@@ -154,6 +154,7 @@ export const STATES = {
   fried: '揚げ上がり',
   burnt: '焦げ',
   undercooked: '加熱不足',
+  dish: '完成料理',
 };
 
 /** 指定重量あたりの栄養（推定値） */

@@ -182,7 +182,7 @@ export class KnifeMode {
     const n = new THREE.Vector3().crossVectors(dir, Y).normalize();
     const out = [];
     for (const it of this.game.items.placed) {
-      if (!it.onBoard) continue;
+      if (!it.onBoard || it.isDish) continue;
       const box = new THREE.Box3().setFromObject(it.object);
       const c = box.getCenter(new THREE.Vector3());
       const r = box.getSize(new THREE.Vector3()).length() / 2;

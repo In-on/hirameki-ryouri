@@ -17,6 +17,7 @@ import { CookwareUI } from '../ui/CookwareUI.js';
 import { createCookware } from '../cooking/Cookware.js';
 import { KnifeMode } from '../cooking/KnifeMode.js';
 import { SeasonUI } from '../ui/SeasonUI.js';
+import { DishUI } from '../ui/DishUI.js';
 import { preloadIngredientModels } from '../ingredients/IngredientModels.js';
 import { Music } from '../audio/Music.js';
 import { sfx, setVolumes, audioContext } from '../audio/Sfx.js';
@@ -112,6 +113,8 @@ export class Game {
     this.knifeMode = new KnifeMode(this);
     // ---- 味付け（第5段階）：調味料の分量を決めて入れる ----
     this.seasonUI = new SeasonUI(this);
+    // ---- 盛り付け・完成料理・審査（第6段階） ----
+    this.dishUI = new DishUI(this);
 
     // ---- 描画の準備・反射の焼き込み ----
     ui.setProgress(0.86, '光の反射を計算しています…');
@@ -230,7 +233,7 @@ export class Game {
     return this.ui.settingsOpen || (this.ingredientUI && this.ingredientUI.isOpen)
       || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy)
       || (this.cookwareUI && this.cookwareUI.isOpen) || (this.knifeMode && this.knifeMode.active)
-      || (this.seasonUI && this.seasonUI.isOpen);
+      || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen);
   }
 
   openFridgePanel() {
@@ -263,6 +266,7 @@ export class Game {
     }
     if (this.cutting) this.cutting.update(dt);
     if (this.knifeMode) this.knifeMode.update(dt);
+    if (this.dishUI) this.dishUI.update(dt);
     // 加熱は画面を開いている間も進む（時間は止まらない）
     if (this.started && this.cookware) {
       let moved = false;
@@ -289,8 +293,13 @@ export class Game {
     const surfaceOk = !cur || cur.kind === 'food' || cur.kind === 'surface';
     const cw = this._targetCookware(cur);
     let p = cur;
+    const dishT = cur && cur.kind === 'food' && cur.item.isDish ? cur.item : null;
     if (items.held && cw) {
-      p = { name: items.held.name, prompt: items.held.ingredient.category === 'seasoning' ? `${cw.name}に入れる（分量を決める）` : `${cw.name}に入れる` };
+      const h = items.held;
+      p = h.isDish ? { name: '料理', prompt: `${cw.name}から盛り付ける` }
+        : { name: h.name, prompt: h.ingredient.category === 'seasoning' ? `${cw.name}に入れる（分量を決める）` : `${cw.name}に入れる` };
+    } else if (items.held && dishT && !items.held.isDish) {
+      p = { name: items.held.name, prompt: items.held.ingredient.category === 'seasoning' ? '料理にかける（分量を決める）' : 'お皿にのせる' };
     }
     else if (cur && cur.kind === 'food' && cur.wantsCut) p = cur;
     else if (items.held && items.aimSurface && surfaceOk) p = { name: items.held.name, prompt: `${items.aimSurface.name}に置く` };
@@ -326,6 +335,13 @@ export class Game {
     const cw = this._targetCookware(cur);
 
     // 食材を持ってフライパン・鍋を狙う → 入れる（どのボタンでも）
+    // 食材・調味料を持って、置いてあるお皿を狙う → のせる・かける
+    const dishT = isFood && cur.item.isDish ? cur.item : null;
+    if (items.held && dishT && !items.held.isDish && ['use', 'grab', 'place', 'cook'].includes(action)) {
+      if (items.held.ingredient.category === 'seasoning') this.seasonUI.open(items.held, dishT);
+      else items.addToDish(dishT);
+      return;
+    }
     if (items.held && cw && ['use', 'grab', 'place', 'cook'].includes(action)) {
       // 調味料は瓶ごと入れずに、分量を決めて少しずつ入れる（瓶は手に残る）
       if (items.held.ingredient.category === 'seasoning') this.seasonUI.open(items.held, cw);
@@ -356,7 +372,9 @@ export class Game {
         else items.placeTool();
         return;
       case 'inspect':
+        if (dishT) { this.dishUI.open(dishT, { judge: !!dishT.surface?.judge }); return; }
         if (cur && cur.kind === 'food') { this.ingredientUI.showInfo(cur.item); return; }
+        if (!cur && items.held?.isDish) { this.ui.toast('料理を置いてから「調べる」と、回して観察できます', 1800); return; }
         if (cur) { cur.interact(this); return; }
         if (items.held) { this.ingredientUI.showInfo(items.held); return; }
         ui.toast(this.input.touchMode ? '照準を物に合わせると調べられます' : 'カーソルを物に合わせると調べられます', 1500);

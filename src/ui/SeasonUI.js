@@ -80,7 +80,7 @@ export class SeasonUI {
     this.cw = cw;
     this.id = item.ingredient.id;
     const s = SEASONING[this.id];
-    this.$('#sz-title').textContent = `${item.name}を${cw.name}に入れる`;
+    this.$('#sz-title').textContent = cw.isDish ? `${item.name}を料理にかける` : `${item.name}を${cw.name}に入れる`;
     const photo = ingredientPhoto(this.id);
     this.$('#sz-photo').src = photo || '';
     this.$('#sz-photo').hidden = !photo;
