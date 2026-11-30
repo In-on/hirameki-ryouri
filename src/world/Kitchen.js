@@ -7,7 +7,7 @@ import {
 } from './props/Decor.js';
 import { Inspectable, hitBox } from '../interaction/Interactable.js';
 import { rng } from '../materials/noise.js';
-import { buildCuttingBoard } from '../cooking/Tools.js';
+import { buildCuttingBoard, BOARD } from '../cooking/Tools.js';
 
 /** 部屋の寸法（m）。原点は床の中心付近。-z が「正面（レンガの壁）」 */
 export const ROOM = { x0: -3.6, x1: 3.6, z0: -4.2, z1: 5.0, ceiling: 2.8, recessCeiling: 3.05 };
@@ -127,9 +127,9 @@ export function buildKitchen(M) {
   interactables.push(ih, table);
   // まな板（第3段階）。包丁はその右に置く（ItemSystem が作る）
   // まな板は作業台の手前の縁近く（立って切る位置の目の前）。包丁はその右
-  const boardZ = isl.tableFront.z - 0.24;
-  const cutting = buildCuttingBoard(root, surfaces, isl.board.x - 0.06, isl.board.y, boardZ);
-  const knifeSpot = { position: new THREE.Vector3(isl.board.x + 0.36, isl.board.y, boardZ), yaw: Math.PI / 2 };
+  const boardZ = isl.tableFront.z - 0.03 - BOARD.d / 2;
+  const cutting = buildCuttingBoard(root, surfaces, isl.board.x - 0.1, isl.board.y, boardZ);
+  const knifeSpot = { position: new THREE.Vector3(isl.board.x + 0.6, isl.board.y, boardZ), yaw: Math.PI / 2 };
 
   // ---------------- 奥の壁（冷蔵庫・食器棚・出入口） ----------------
   b.push(-1.85, 0, ROOM.z1, Math.PI); const fridgeInfo = fridge(ctx); b.pop();

@@ -474,19 +474,30 @@ export async function preloadIngredientModels(onProgress) {
  * 食材の3Dモデルを作る。
  * @returns {THREE.Group} userData.size に外形寸法（Vector3）を持つ
  */
-export function createIngredientModel(id) {
+/**
+ * 遊びやすさのため、キッチンで扱う食材は実物の FOOD_SCALE 倍の大きさで表示する（ユーザーの要望）。
+ * 重さ・栄養・加熱の計算は実物の大きさのまま（Heating は大きさをこの倍率で割って使う）。
+ * 冷蔵庫の中の飾りは棚に収まるよう scale: 1 で作る。
+ */
+export const FOOD_SCALE = 2;
+
+export function createIngredientModel(id, { scale = FOOD_SCALE } = {}) {
   const g = new THREE.Group();
   g.name = `ingredient:${id}`;
+  const inner = new THREE.Group();
   const glb = glbCache.get(id);
   if (glb) {
     // Blender で作ったモデル（形・質感とも焼き込み済み）。形と質感は共有して軽くする
-    g.add(glb.clone(true));
+    inner.add(glb.clone(true));
   } else {
     const build = BUILDERS[id];
-    if (build) build(g);
-    else g.add(mesh(new RoundedBoxGeometry(0.08, 0.06, 0.06, 2, 0.01), mat(0x999999, 0.6), 0, 0.03, 0));
-    mergeByMaterial(g);
+    if (build) build(inner);
+    else inner.add(mesh(new RoundedBoxGeometry(0.08, 0.06, 0.06, 2, 0.01), mat(0x999999, 0.6), 0, 0.03, 0));
+    mergeByMaterial(inner);
   }
+  inner.scale.setScalar(scale);
+  g.add(inner);
+  g.userData.scale = scale;
   const box = new THREE.Box3().setFromObject(g);
   g.userData.size = box.getSize(new THREE.Vector3());
   g.userData.bottom = box.min.y;

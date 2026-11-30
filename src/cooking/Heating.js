@@ -52,7 +52,8 @@ export function thickness(item) {
   if (item.cut?.pieceSize) return item.cut.pieceSize;
   const s = item.object.userData.size;
   // 外形の箱は凸凹の分だけ実際より厚いので、平均的な厚さとして 0.65 倍にする
-  return Math.max(0.003, Math.min(s.x, s.y, s.z) * 0.65);
+  const k = item.object.userData.scale || 1; // 表示は実物より大きいので戻す
+  return Math.max(0.003, (Math.min(s.x, s.y, s.z) / k) * 0.65);
 }
 
 /** 加熱の記録を用意する */
@@ -84,7 +85,9 @@ export function heatItem(item, cw, dtSim) {
   if (cw.temp > 45) c.time += dtSim;
   if (!wet && cw.temp > 130) {
     // 焼き色：揚げ油の中はムラなく付くが少し遅い。油なしは焦げやすい
-    const rate = ((cw.temp - 130) / 100) * 0.0016 * (deep ? 0.7 : cw.liquid === 'oil' ? 1 : 1.35);
+    // 混ぜ続けると鍋肌に触れる時間が減るので焦げにくい（その分、全体にむらなく付く）
+    const stir = cw.stirredRecently ? 0.75 : 1;
+    const rate = ((cw.temp - 130) / 100) * 0.0016 * (deep ? 0.7 : cw.liquid === 'oil' ? 1 : 1.35) * stir;
     c.brown += rate * dtSim;
   }
   c.method = wet ? 'boil' : deep ? 'fry' : 'grill';
@@ -127,6 +130,8 @@ export function applyCookLook(item) {
     f.setRGB(ratio(k.r, r.r), ratio(k.g, r.g), ratio(k.b, r.b));
     f.lerpColors(new THREE.Color(1, 1, 1), f, d);
   }
+  // たれ（醤油など）がからんだ色
+  if (item.glaze && item.glaze.k > 0) f.multiply(new THREE.Color(1, 1, 1).lerp(item.glaze.color.clone().multiplyScalar(1.6), item.glaze.k));
   _c.setRGB(1, 1, 1).lerp(GOLDEN, smooth(b, 0, 0.75));
   _c.lerp(BURNT, smooth(b, 0.8, 1.4));
   f.multiply(_c);

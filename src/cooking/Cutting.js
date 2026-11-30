@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CUT_MAP, CUT_PROFILES, cutOptions, pieceCountLabel } from './CutProfiles.js';
 import { buildCutModel } from './CutModels.js';
 import { chopSound, sfx } from '../audio/Sfx.js';
+import { KNIFE_SCALE } from './Tools.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 
@@ -90,7 +91,7 @@ export class Cutting {
     const yaw = a.yaw;
     const offset = new THREE.Vector3(along, 0, 0).applyAxisAngle(Y, yaw);
     const bladeDir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    k.position.copy(a.center).add(offset).addScaledVector(bladeDir, -0.11);
+    k.position.copy(a.center).add(offset).addScaledVector(bladeDir, -0.11 * KNIFE_SCALE); // 刃の真ん中を食材の上に
     k.position.y = a.top + 0.001 + lift * (a.height + 0.025);
     k.rotation.set(0, yaw - Math.PI / 2, 0);
     // 刃先側を少し下げる（押し切りの角度）

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { INGREDIENT_MAP } from '../data/ingredients.js';
 import { createIngredientModel } from './IngredientModels.js';
 import { Interactable, hitBox } from '../interaction/Interactable.js';
-import { Knife } from '../cooking/Tools.js';
+import { Knife, KNIFE_SCALE } from '../cooking/Tools.js';
 import { canCut } from '../cooking/CutProfiles.js';
 import { sfx } from '../audio/Sfx.js';
 import { applyCookLook, cookState } from '../cooking/Heating.js';
@@ -16,12 +16,13 @@ let nextUid = 1;
  * 第4段階以降の加熱で、state が変わっていく。
  */
 export class FoodItem {
-  constructor(ingredientId) {
+  /** object を渡すと、その形を使う（包丁で自由に切った切れなど） */
+  constructor(ingredientId, object = null) {
     this.uid = nextUid++;
     this.ingredient = INGREDIENT_MAP[ingredientId];
     this.weight = this.ingredient.weight;
     this.state = this.ingredient.category === 'seasoning' ? 'fresh' : 'raw';
-    this.object = createIngredientModel(ingredientId);
+    this.object = object || createIngredientModel(ingredientId);
     this.object.userData.foodItem = this;
     this.interactable = null;
     this.surface = null;   // 置いてある面（まな板なら surface.board が true）
@@ -238,7 +239,9 @@ export class ItemSystem {
     this.game.pipeline.requestShadowUpdate();
     sfx(s.board ? 'placeBoard' : 'place');
     if (s.board && this.tool && canCut(item)) {
-      this.game.ui.toast(this.game.input.touchMode ? `${item.name}を狙って「調理」で切れます` : `${item.name}をクリックすると切れます`, 2400);
+      this.game.ui.toast(this.game.input.touchMode
+        ? '「調理」で包丁を構え、なぞって動かして「切る」。決まった切り方は「切り方」から'
+        : `C で包丁を構えて好きな所を切れます。${item.name}をクリックすると決まった切り方（輪切りなど）`, 3200);
     }
     return true;
   }
@@ -368,6 +371,40 @@ export class ItemSystem {
     this.game.pipeline.requestShadowUpdate();
   }
 
+  /**
+   * 1つの食材を、いくつかの別々の食材に分ける（包丁で自由に切った時）。
+   * parts = [{ object（ワールド座標に置いた形）, weight }]
+   */
+  splitItem(item, parts) {
+    if (item.interactable) {
+      this.interaction.remove(item.interactable);
+      for (const h of item.interactable.hitMeshes) h.removeFromParent();
+      item.interactable = null;
+    }
+    item.object.removeFromParent();
+    this.placed = this.placed.filter((p) => p !== item);
+    const made = [];
+    for (const { object, weight } of parts) {
+      const fi = new FoodItem(item.ingredient.id, object);
+      fi.weight = weight;
+      fi.state = item.state;
+      fi.surface = item.surface;
+      fi.cook = item.cook ? { ...item.cook, w0: Math.round((item.cook.w0 * weight) / Math.max(1, item.weight)) } : null;
+      const s = object.userData.size;
+      fi.cut = {
+        style: 'free', name: '手切り', pieceCount: 1, estCount: 1, weights: [weight],
+        pieceSize: Math.max(0.003, Math.min(s.x, s.y, s.z) / (object.userData.scale || 1)),
+      };
+      this.scene.add(object);
+      fi.interactable = new FoodInteractable(fi, this);
+      this.interaction.add(fi.interactable);
+      this.placed.push(fi);
+      made.push(fi);
+    }
+    this.game.pipeline.requestShadowUpdate();
+    return made;
+  }
+
   // ---------------------------------------------------------------- 包丁
   pickUpTool(tool) {
     if (this.tool) { this.game.ui.toast('もう包丁を持っています'); return; }
@@ -391,7 +428,7 @@ export class ItemSystem {
     tool.holdPose();
     tool.object.position.set(0, 0, 0);
     tool.object.rotation.set(0.28, Math.PI / 2 + 0.18, 0.08);
-    tool.object.scale.setScalar(0.72);
+    tool.object.scale.setScalar(0.72 / KNIFE_SCALE); // 手元では今までと同じ大きさに見せる
     tool.object.traverse((c) => { if (c.isMesh) c.castShadow = false; });
     this.toolHand.add(tool.object);
   }

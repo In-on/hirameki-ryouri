@@ -29,6 +29,7 @@ const RECUT = {
   bite: ['mince'],
   julienne: ['mince'],
   mince: [],
+  free: ['ring', 'slice', 'julienne', 'mince', 'rangiri', 'bite'], // 包丁で自由に切った物は、さらにどの切り方でも
 };
 
 /** 縞模様（玉ねぎ・ネギの層）：u=中心からの距離 0..1 */

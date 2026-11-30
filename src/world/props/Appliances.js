@@ -92,7 +92,7 @@ export function fridge(ctx, W = 0.9, D = 0.72, H = 1.85) {
     return y + h;
   };
   const put = (parent, id, x, y, z, rotY = 0, s = 1) => {
-    const m = createIngredientModel(id);
+    const m = createIngredientModel(id, { scale: 1 }); // 冷蔵庫の中は実物大（棚に収まるように）
     m.scale.setScalar(s);
     m.position.set(x, y - (m.userData.bottom || 0) * s, z);
     m.rotation.y = rotY;

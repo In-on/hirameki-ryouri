@@ -113,6 +113,19 @@ const SOUNDS = {
   },
   /** ゴミ箱に捨てる */
   trash(t) { hiss(t, { freq: 900, type: 'lowpass', q: 0.5, vol: 0.2, attack: 0.01, decay: 0.25 }); tone(t + 0.05, { freq: 150, to: 80, vol: 0.12, decay: 0.1 }); },
+  /** 混ぜる・炒める：ヘラが鍋に当たる音＋具が動く音 */
+  stir(t) {
+    tone(t, { freq: 900, to: 700, vol: 0.05, decay: 0.05 });
+    hiss(t + 0.03, { freq: 2200, q: 0.8, vol: 0.08, attack: 0.02, decay: 0.18 });
+    tone(t + 0.16, { freq: 820, to: 650, vol: 0.04, decay: 0.05 });
+  },
+  stirSoft(t) { hiss(t, { freq: 2400, q: 0.8, vol: 0.05, attack: 0.02, decay: 0.16 }); tone(t + 0.1, { freq: 860, vol: 0.025, decay: 0.04 }); },
+  /** ふたをする・取る */
+  lid(t) { tone(t, { freq: 1400, vol: 0.05, attack: 0.002, decay: 0.35 }); tone(t, { freq: 2100, vol: 0.03, decay: 0.3 }); },
+  lidOff(t) { tone(t, { freq: 1500, to: 1700, vol: 0.04, decay: 0.2 }); },
+  /** 調味料を入れる：トクトク（液体）・サラサラ（粉） */
+  pour(t) { for (let i = 0; i < 3; i++) tone(t + i * 0.09, { freq: 520 + i * 40, to: 380, vol: 0.05, decay: 0.07 }); },
+  shake(t) { for (let i = 0; i < 4; i++) hiss(t + i * 0.07, { freq: 6000, q: 2, vol: 0.04, decay: 0.04 }); },
   /** 切り方を決めた時 */
   confirm(t) { tone(t, { freq: 660, vol: 0.07, decay: 0.12 }); tone(t + 0.07, { freq: 990, vol: 0.06, decay: 0.18 }); },
 };

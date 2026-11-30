@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../materials/noise.js';
 import { CUT_PROFILES } from './CutProfiles.js';
+import { FOOD_SCALE } from '../ingredients/IngredientModels.js';
 
 // ---------------------------------------------------------------------------
 // 切った後の食材の3Dモデル（第3段階）。
@@ -424,11 +425,17 @@ export function buildCutModel(ingredientId, cutId, weight, seed = 1) {
 
   const g = new THREE.Group();
   g.name = `cut:${ingredientId}:${cutId}`;
-  for (const m of res.meshes) g.add(m);
-  const box = new THREE.Box3().setFromObject(g);
+  // 切れは実物の大きさで作り、まとめて FOOD_SCALE 倍で表示する
+  const inner = new THREE.Group();
+  for (const m of res.meshes) inner.add(m);
+  let box = new THREE.Box3().setFromObject(inner);
   const center = box.getCenter(new THREE.Vector3());
   for (const m of res.meshes) { m.position.x -= center.x; m.position.z -= center.z; }
-  box.setFromObject(g);
+  inner.scale.setScalar(FOOD_SCALE);
+  g.add(inner);
+  g.userData.inner = inner;
+  g.userData.scale = FOOD_SCALE;
+  box = new THREE.Box3().setFromObject(g);
   g.userData.size = box.getSize(new THREE.Vector3());
   g.userData.bottom = 0;
   g.userData.ingredientId = ingredientId;

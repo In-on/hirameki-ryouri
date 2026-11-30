@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Interactable, hitBox } from '../interaction/Interactable.js';
 import { heatItem, cookState, applyCookLook, SIM_SPEED } from './Heating.js';
-import { cookLoop } from '../audio/Sfx.js';
+import { cookLoop, sfx } from '../audio/Sfx.js';
+import { dishTaste, SEASONING } from './Taste.js';
 
 // ---------------------------------------------------------------------------
 // 調理器具（第4段階）：フライパン・鍋。IH の上にのっていて、火力を変えて加熱する。
@@ -10,6 +11,8 @@ import { cookLoop } from '../audio/Sfx.js';
 // ---------------------------------------------------------------------------
 
 export const HEAT_LEVELS = ['切', '弱', '中', '強'];
+/** フライパン・鍋の表示倍率（食材を2倍で表示するので、入るように大きくする） */
+export const COOKWARE_SCALE = 2;
 // 鍋肌がめざす温度（℃）と、そこへ近づく速さ（時定数：ゲーム内の秒）
 const PAN_TARGET = [22, 150, 190, 240];
 const DEEP_TARGET = [22, 150, 170, 185];
@@ -102,6 +105,8 @@ export class Cookware {
     this.object = kind === 'pan' ? panModel() : potModel();
     this.object.position.copy(burner);
     this.object.rotation.y = yaw;
+    this.object.scale.setScalar(COOKWARE_SCALE);
+    this.S = COOKWARE_SCALE;
     game.scene.add(this.object);
     this.bottomY = kind === 'pan' ? 0.0065 : 0.0095;   // 食材を置く内側の底（ローカル）
     this.innerR = kind === 'pan' ? 0.1 : 0.095;
@@ -111,6 +116,14 @@ export class Cookware {
     this.liquidMl = 0;
     this.items = [];
     this.time = 0;           // 火を付けてからのゲーム内の時間
+    // ---- 第5段階：味付け ----
+    this.seasonings = [];    // 入れた調味料 [{ id, g }]
+    this.stirCount = 0;      // 混ぜた回数（調味料が具にからむ）
+    this.lastStir = -99;     // 最後に混ぜた時刻（実時間・秒）
+    this.autoStir = false;   // 炒め続ける（フライパン）
+    this._stirTimer = 0;
+    this.lid = false;        // ふた（鍋で煮込む）
+    this.simmer = 0;         // 煮込んだ時間（ゲーム内・秒）。味がしみる
 
     // 液体の表面
     const liq = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, roughness: 0.05, depthWrite: false }));
@@ -121,12 +134,29 @@ export class Cookware {
     this.liquidMesh = liq;
 
     // IH の光の輪（火力の目安。実際の IH は炎が出ないので、縁の光で表す）
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(this.kind === 'pan' ? 0.112 : 0.108, 0.0035, 6, 48),
+    const ring = new THREE.Mesh(new THREE.TorusGeometry((this.kind === 'pan' ? 0.112 : 0.108) * COOKWARE_SCALE, 0.0045, 6, 48),
       new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0 }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.copy(burner).add(new THREE.Vector3(0, 0.001, 0));
     game.scene.add(ring);
     this.ring = ring;
+
+    if (kind === 'pot') {
+      const lid = new THREE.Group();
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0xdfe8ea, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.35, depthWrite: false });
+      const disc = new THREE.Mesh(new THREE.SphereGeometry(0.108, 32, 8, 0, Math.PI * 2, 0, 0.45), glassMat);
+      disc.scale.y = 0.35;
+      disc.position.y = 0.118;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.106, 0.0035, 6, 40), new THREE.MeshStandardMaterial({ color: 0xc9cdd1, roughness: 0.22, metalness: 1 }));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.135;
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 10), new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 0.4 }));
+      knob.position.y = 0.158;
+      lid.add(disc, rim, knob);
+      lid.visible = false;
+      this.object.add(lid);
+      this.lidMesh = lid;
+    }
 
     this.particles = makeParticles();
     game.scene.add(this.particles);
@@ -155,8 +185,8 @@ export class Cookware {
     else if (type === 'deepOil') { mat.color.setHex(0xc58d22); mat.opacity = 0.62; }
     else { mat.color.setHex(0xd9a531); mat.opacity = 0.28; }
     // 体積から液面の高さを出す（円柱として）
-    const area = Math.PI * this.innerR * this.innerR;
-    const h = type === 'oil' ? 0.0008 : (this.liquidMl * 1e-6) / area;
+    const area = Math.PI * (this.innerR * this.S) ** 2;
+    const h = type === 'oil' ? 0.0008 : (this.liquidMl * 1e-6) / area / this.S; // 鍋の中（ローカル）の高さ
     m.position.y = this.bottomY + h;
     const r = this.kind === 'pan' ? Math.min(0.123, this.innerR + h * 0.45) : this.innerR + 0.003;
     m.scale.setScalar(r);
@@ -168,14 +198,15 @@ export class Cookware {
   _gather(o) {
     if (!o.userData.cutModel || o.userData.gathered) return;
     o.userData.gathered = true;
-    const R = this.innerR * 0.8;
+    const holder = o.userData.inner || o;
+    const R = (this.innerR * this.S * 0.8) / (o.userData.scale || 1); // 切れの座標は表示倍率をかける前の大きさ
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     const spot = (i, n) => {
       // ひまわりの種の並び方で円の中に均等に散らす（多いほど少し積み重なる）
       const a = i * 2.39996, r = R * Math.sqrt((i + 0.5) / n);
       return [Math.cos(a) * r, Math.sin(a) * r, Math.floor(i / 40) * 0.004];
     };
-    for (const c of o.children) {
+    for (const c of holder.children) {
       if (c.isInstancedMesh) {
         for (let i = 0; i < c.count; i++) {
           c.getMatrixAt(i, m);
@@ -192,9 +223,9 @@ export class Cookware {
         c.computeBoundingSphere();
       }
     }
-    const meshes = o.children.filter((c) => c.isMesh && !c.isInstancedMesh && !c.userData.interactable);
+    const meshes = holder.children.filter((c) => c.isMesh && !c.isInstancedMesh && !c.userData.interactable);
     if (meshes.length > 1) meshes.forEach((c, i) => { const [x, z] = spot(i, meshes.length); c.position.set(x, 0, z); });
-    else if (meshes.length === 1 && o.children.length > 1) meshes[0].visible = false; // みじん切りの下地の山は鍋では使わない
+    else if (meshes.length === 1 && holder.children.length > 1) meshes[0].visible = false; // みじん切りの下地の山は鍋では使わない
     const box = new THREE.Box3().setFromObject(o);
     o.userData.size = box.getSize(new THREE.Vector3());
   }
@@ -208,7 +239,7 @@ export class Cookware {
     this._gather(o);
     const size = o.userData.size;
     const r = Math.max(size.x, size.z) / 2;
-    const maxR = Math.max(0, this.innerR - r * 0.7);
+    const maxR = Math.max(0, this.innerR * this.S - r * 0.7);
     let best = new THREE.Vector2(), bestScore = -1;
     for (let i = 0; i < 24; i++) {
       const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * maxR;
@@ -221,7 +252,7 @@ export class Cookware {
       }
       if (score > bestScore) { bestScore = score; best = p; }
     }
-    o.position.set(this.object.position.x + best.x, this.object.position.y + this.bottomY - (o.userData.bottom || 0), this.object.position.z + best.y);
+    o.position.set(this.object.position.x + best.x, this.object.position.y + this.bottomY * this.S - (o.userData.bottom || 0), this.object.position.z + best.y);
     // 冷たい食材を入れると鍋の温度が下がる（重さに応じて）
     const mass = this.liquid === 'water' ? 1500 : this.liquid === 'deepOil' ? 900 : 700;
     this.temp -= (this.temp - 20) * Math.min(0.5, item.weight / (mass + item.weight));
@@ -232,14 +263,137 @@ export class Cookware {
     this.items = this.items.filter((i) => i !== item);
   }
 
+  // ---------------------------------------------------------------- 第5段階：味付け
+  /** 調味料を入れる（g） */
+  addSeasoning(id, g) {
+    const s = this.seasonings.find((x) => x.id === id);
+    if (s) s.g += g;
+    else this.seasonings.push({ id, g });
+    if (id === 'oil' && this.kind === 'pan' && !this.liquid) this.setLiquid('oil');
+    this._updateSauce();
+  }
+
+  /** 調味料が具にからんだ・しみた割合（0〜1） */
+  get absorb() {
+    if (this.liquid === 'water') return 0.25 + 0.6 * (1 - Math.exp(-this.simmer / 600)); // 煮込むほどしみる
+    return 0.5 + 0.5 * Math.min(1, this.stirCount / 2);                                // 混ぜるとからむ
+  }
+
+  /**
+   * いまの具の味（推定）。
+   * 水で煮る時は、調味料は汁全体に溶けるので、具に入るのは「具の重さの分の割合」だけ
+   */
+  taste() {
+    if (this.liquid !== 'water') return dishTaste(this.items, this.seasonings, this.absorb);
+    const foodW = this.items.reduce((s, i) => s + i.weight, 0);
+    const share = foodW / (foodW + this.liquidMl);
+    return dishTaste(this.items, this.seasonings, this.absorb * share);
+  }
+
+  /** 汁の味（推定）：鍋に水が入っている時だけ */
+  soupTaste() {
+    if (this.liquid !== 'water') return null;
+    return dishTaste([], this.seasonings, 1, this.liquidMl);
+  }
+
+  /** 混ぜる・炒める：中の具を動かして、焼き色や味をむらなくする */
+  stir(auto = false) {
+    if (!this.items.length && !this.seasonings.length) { if (!auto) this.game.ui.toast(`${this.name}が空です`, 1400); return; }
+    this.stirCount++;
+    this.lastStir = performance.now() / 1000;
+    const c = this.object.position;
+    const R = this.innerR * this.S * 0.55;
+    for (const it of this.items) {
+      const o = it.object;
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R;
+      o.position.x = c.x + Math.cos(a) * r;
+      o.position.z = c.z + Math.sin(a) * r;
+      o.rotation.y += (Math.random() - 0.5) * 2.4;
+      const holder = o.userData.inner;
+      if (holder) holder.rotation.y += (Math.random() - 0.5) * 1.5;
+    }
+    // 焼き色をならす（混ぜると焦げにくく、むらが減る）
+    if (this.items.length > 1) {
+      const avg = this.items.reduce((s, i) => s + (i.cook?.brown ?? 0), 0) / this.items.length;
+      for (const it of this.items) if (it.cook) it.cook.brown = it.cook.brown * 0.6 + avg * 0.4;
+    }
+    sfx(auto ? 'stirSoft' : 'stir');
+    this.game.pipeline.requestShadowUpdate();
+  }
+
+  setLid(on) {
+    if (!this.lidMesh) return;
+    this.lid = on;
+    this.lidMesh.visible = on;
+    sfx(on ? 'lid' : 'lidOff');
+  }
+
+  /** 最近混ぜたか（焦げにくさに使う） */
+  get stirredRecently() { return performance.now() / 1000 - this.lastStir < 4 || this.autoStir; }
+
+  _updateLiquidLevel() {
+    const m = this.liquidMesh;
+    if (!m.visible || this.liquid !== 'water') return;
+    const area = Math.PI * (this.innerR * this.S) ** 2;
+    m.position.y = this.bottomY + (this.liquidMl * 1e-6) / area / this.S;
+  }
+
+  /** ソースの色（醤油・ケチャップなど）：液体の色と、具へのからみ */
+  _updateSauce() {
+    let w = 0;
+    const col = new THREE.Color(0, 0, 0);
+    for (const s of this.seasonings) {
+      const c = SEASONING[s.id]?.color;
+      if (c == null) continue;
+      col.add(new THREE.Color(c).multiplyScalar(s.g));
+      w += s.g;
+    }
+    this.sauce = w > 0 ? { color: col.multiplyScalar(1 / w), g: w } : null;
+    const m = this.liquidMesh;
+    if (this.sauce) {
+      if (!m.visible) {
+        // フライパンに油が無くても、たれの薄い層を見せる
+        m.visible = true;
+        m.position.y = this.bottomY + 0.0009;
+        m.scale.setScalar(this.kind === 'pan' ? 0.115 : this.innerR);
+      }
+      const base = this.liquid === 'water' ? new THREE.Color(0xa9c2c8) : this.liquid ? new THREE.Color(0xd9a531) : this.sauce.color.clone();
+      const k = this.liquid === 'water' ? Math.min(0.85, this.sauce.g / 60) : 1;
+      m.material.color.copy(base.lerp(this.sauce.color, k));
+      m.material.opacity = this.liquid === 'water' ? 0.55 : 0.75;
+    }
+  }
+
+  /** たれが具にからんで色づく */
+  _applyGlaze() {
+    if (!this.sauce) { for (const it of this.items) it.glaze = null; return; }
+    const foodW = this.items.reduce((s, i) => s + i.weight, 0) || 1;
+    const k = Math.min(0.55, (this.sauce.g / foodW) * 6 * this.absorb);
+    for (const it of this.items) it.glaze = { color: this.sauce.color, k };
+  }
+
   update(dt) {
     const dtSim = dt * SIM_SPEED;
     const L = this.liquid;
     const water = L === 'water';
     const target = (water ? WATER_TARGET : L === 'deepOil' ? DEEP_TARGET : PAN_TARGET)[this.heat];
-    const tau = (water ? TAU.water : L === 'deepOil' ? TAU.deepOil : TAU.pan)[this.heat];
+    const tau = (water ? TAU.water : L === 'deepOil' ? TAU.deepOil : TAU.pan)[this.heat] * (this.lid ? 0.7 : 1);
     this.temp += (target - this.temp) * (1 - Math.exp(-dtSim / tau));
     if (this.heat > 0) this.time += dtSim;
+    // 沸騰すると水が減る（ふたをすると減りにくい）。煮込むほど味がしみる
+    if (water && this.temp > 97) {
+      const rate = [0, 0.05, 0.15, 0.28][this.heat] * (this.lid ? 0.2 : 1); // ml / 秒（ゲーム内）
+      this.liquidMl = Math.max(0, this.liquidMl - rate * dtSim);
+      this._updateLiquidLevel();
+      if (this.liquidMl < 30) { this.setLiquid(null); this.game.ui.toast('鍋の水がなくなりました（空焚きに注意）', 2400); }
+    }
+    if (this.items.length && this.temp > 85) this.simmer += dtSim * (this.lid ? 1.6 : 1);
+    // 炒め続ける：自動で混ぜる
+    if (this.autoStir && this.items.length) {
+      this._stirTimer += dt;
+      if (this._stirTimer > 1.4) { this._stirTimer = 0; this.stir(true); }
+    }
+    this._applyGlaze();
     const onHeat = this.heat > 0 || this.temp > 60;
     let maxBrown = 0;
     for (const item of this.items) {
@@ -278,8 +432,8 @@ export class Cookware {
     for (let i = 0; i < n; i++) {
       if (life[i] < 0 && spawn >= 1) {
         spawn--;
-        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * this.innerR * 0.8;
-        pos.setXYZ(i, c.x + Math.cos(a) * r, c.y + (this.kind === 'pot' ? 0.12 : 0.03), c.z + Math.sin(a) * r);
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * this.innerR * this.S * 0.8;
+        pos.setXYZ(i, c.x + Math.cos(a) * r, c.y + (this.kind === 'pot' ? 0.12 : 0.03) * this.S, c.z + Math.sin(a) * r);
         vel[i * 3] = (Math.random() - 0.5) * 0.03; vel[i * 3 + 1] = 0.12 + Math.random() * 0.08; vel[i * 3 + 2] = (Math.random() - 0.5) * 0.03;
         life[i] = 0;
       }
@@ -300,8 +454,9 @@ export class Cookware {
 export function createCookware(game) {
   const b = game.kitchen.burners;
   if (!b) return [];
-  // コンロの向き（アイランドは逆向きなので、取っ手はワールドの -x 側へ）
-  const pan = new Cookware(game, 'pan', b[3], Math.PI);
-  const pot = new Cookware(game, 'pot', b[0], 0);
+  // 2倍の大きさだと隣の口とぶつかるので、フライパンと鍋を少し外側へ離して置く
+  const away = new THREE.Vector3().subVectors(b[3], b[0]).setY(0).normalize().multiplyScalar(0.07);
+  const pan = new Cookware(game, 'pan', b[3].clone().add(away), Math.PI); // 取っ手はワールドの -x 側
+  const pot = new Cookware(game, 'pot', b[0].clone().sub(away), 0);
   return [pan, pot];
 }

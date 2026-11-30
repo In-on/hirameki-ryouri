@@ -450,7 +450,7 @@ body.touch #cut-grid kbd { display: none; }
 .cookp .meter em { font-style: normal; color: var(--ink-dim); text-align: right; }
 .cookp .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); overflow: hidden; }
 .cookp .bar i { display: block; height: 100%; }
-.cookp .bar.heat i { background: linear-gradient(90deg, #6aa0e0, #f0a050, #e2553a); }
+.cookp .bar.core i { background: linear-gradient(90deg, #6aa0e0, #f0a050, #e2553a); }
 .cookp .bar.brown i { background: linear-gradient(90deg, #e9c98a, #a86a30, #3a2416); }
 .cookp .small { font-size: 11px; color: var(--ink-dim); }
 .chip.s-cooking { background: rgba(240,150,60,0.35); }
@@ -571,3 +571,60 @@ body.touch .sheet-hints { display: none; }
 #rotate-hint span { color: var(--ink-dim); line-height: 1.5; }
 @keyframes tilt { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
 #top-bar { display: flex; gap: 8px; }
+
+/* ---------- 包丁モード ---------- */
+#knife-layer { position: absolute; inset: 0; z-index: 14; touch-action: none; cursor: crosshair; }
+#knife-ui {
+  position: absolute; z-index: 15; right: calc(16px + var(--safe-r)); bottom: calc(16px + var(--safe-b));
+  display: grid; justify-items: end; gap: 8px; pointer-events: none;
+}
+#knife-ui .kn-hint {
+  margin: 0; max-width: min(70vw, 420px); font-size: 12px; text-align: right;
+  background: var(--glass-strong); border: 1px solid var(--gold-line); border-radius: 12px; padding: 7px 12px;
+}
+#knife-ui .kn-btns { display: flex; gap: 8px; pointer-events: auto; }
+#knife-ui button {
+  min-width: 62px; height: 54px; border-radius: 14px; border: 1px solid var(--gold-line);
+  background: var(--glass-strong); font-weight: 600; font-size: 14px; touch-action: manipulation;
+}
+#knife-ui .kn-cut {
+  min-width: 92px; color: #2a1a0b; border-color: var(--gold-2);
+  background: linear-gradient(180deg, var(--gold-2), var(--gold) 55%, var(--gold-dark));
+}
+
+/* ---------- 味付け（第5段階） ---------- */
+.cookp .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.cookp .actions button { flex: 1 1 auto; padding: 11px 10px; border-radius: 12px; border: 1px solid var(--gold-line); background: rgba(255,255,255,0.06); font-weight: 600; font-size: 13px; touch-action: manipulation; }
+.cookp .actions button.on { background: rgba(227,176,98,0.3); border-color: var(--gold-2); }
+.cookp .seasonings { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 10px 0 0; font-size: 12px; }
+.cookp .seasonings small { color: var(--ink-dim); width: 100%; }
+.cook-h { margin: 12px 0 6px; font-size: 13px; }
+.cook-h small, .seasonp h4 small { font-weight: 400; font-size: 10px; color: var(--ink-dim); }
+#season-panel { background: rgba(0,0,0,0.4); z-index: 27; }
+.panel.seasonp { width: min(94vw, 440px); max-height: 94vh; overflow-y: auto; }
+.seasonp header { display: flex; align-items: center; justify-content: space-between; }
+.seasonp h2 { margin: 0; font-size: 17px; }
+.sz-top { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.sz-top img { width: 84px; height: 84px; object-fit: contain; transform: scale(1.3); }
+.sz-amount { font-size: 26px; font-weight: 700; color: var(--gold-2); }
+.sz-spoon { font-size: 13px; color: var(--ink-dim); }
+.sz-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.sz-presets button { display: grid; gap: 2px; padding: 8px 2px; border-radius: 10px; border: 1px solid var(--gold-line); background: rgba(255,255,255,0.05); font-size: 12px; font-weight: 600; touch-action: manipulation; }
+.sz-presets button small { font-size: 9px; font-weight: 400; color: var(--ink-dim); }
+.sz-presets button.on { background: linear-gradient(180deg, var(--gold-2), var(--gold) 55%, var(--gold-dark)); color: #2a1a0b; }
+.sz-presets button.on small { color: #4a3216; }
+.sz-step { display: flex; align-items: center; gap: 5px; margin: 10px 0; }
+.sz-step button { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); font-weight: 600; touch-action: manipulation; }
+.sz-step input { flex: 1; min-width: 0; padding: 9px; border-radius: 10px; border: 1px solid var(--gold-line); background: rgba(0,0,0,0.3); color: var(--ink); font-size: 16px; text-align: right; }
+.seasonp h4 { margin: 10px 0 6px; font-size: 13px; }
+.sz-row { display: grid; grid-template-columns: 36px 1fr 26px 30px; align-items: center; gap: 6px; font-size: 12px; margin: 3px 0; }
+.sz-row .bar { position: relative; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+.sz-row .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.sz-row .bar i.after { background: linear-gradient(90deg, #e0a96d, #f3cf9a); opacity: 0.9; }
+.sz-row .bar i.before { background: rgba(255,255,255,0.45); z-index: 1; height: 3px; top: 2.5px; }
+.sz-row em { font-style: normal; font-size: 11px; }
+.sz-row em.up { color: #f3b46a; }
+.sz-row em.down { color: #8fb4e8; }
+#sz-add { width: 100%; margin-top: 10px; }
+.cookp .sub-h { display: block; font-size: 12px; margin: 6px 0 2px; color: var(--gold-2); }
+body.knife-mode #touch-controls, body.knife-mode #prompt, body.knife-mode #crosshair { display: none !important; }

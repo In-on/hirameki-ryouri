@@ -37,7 +37,7 @@ function boardTexture() {
   return t;
 }
 
-export const BOARD = { w: 0.52, d: 0.33, h: 0.026 };
+export const BOARD = { w: 1.0, d: 0.62, h: 0.03 }; // 食材を大きく表示するので、まな板も約2倍
 
 /**
  * まな板を作業台の上に置く（ワールド座標の中心 x, z と、作業台の高さ y）。
@@ -107,7 +107,8 @@ function knifeModel() {
 /** 置いてある包丁を「持つ」ための対象 */
 class KnifeInteractable extends Interactable {
   constructor(knife, system) {
-    const hit = hitBox(knife.object, 0.36, 0.05, 0.09, 0.04, 0.012, -0.024);
+    const k = KNIFE_SCALE;
+    const hit = hitBox(knife.object, 0.36 * k, 0.05 * k, 0.09 * k, 0.04 * k, 0.012 * k, -0.024 * k);
     super({ name: '包丁', verb: '持つ', hitMeshes: [hit] });
     this.kind = 'tool';
     this.knife = knife;
@@ -116,6 +117,9 @@ class KnifeInteractable extends Interactable {
 
   interact() { this.system.pickUpTool(this.knife); }
 }
+
+/** 包丁の表示倍率（食材を2倍で表示するのに合わせて大きくする） */
+export const KNIFE_SCALE = 2;
 
 /**
  * 包丁。object（外側：位置・向き）の中に model（寝かせる／立てる）が入っている。
@@ -126,9 +130,10 @@ export class Knife {
     this.object = new THREE.Group();
     this.object.name = 'Knife';
     this.model = knifeModel();
+    this.model.scale.setScalar(KNIFE_SCALE);
     this.object.add(this.model);
     // 置いた時の寸法（置き場所の計算に使う）
-    this.object.userData.size = new THREE.Vector3(0.34, 0.016, 0.05);
+    this.object.userData.size = new THREE.Vector3(0.34, 0.016, 0.05).multiplyScalar(KNIFE_SCALE);
     this.object.userData.bottom = 0;
     this.interactable = null;
     this.layFlat();
@@ -137,13 +142,13 @@ export class Knife {
   /** 作業台の上に寝かせた姿勢（刃の面が下） */
   layFlat() {
     this.model.rotation.set(-Math.PI / 2, 0, 0);
-    this.model.position.set(0, 0.008, 0);
+    this.model.position.set(0, 0.008 * KNIFE_SCALE, 0);
   }
 
   /** 手に持った姿勢（刃先が下、刃が前） */
   holdPose() {
     this.model.rotation.set(0, 0, 0);
-    this.model.position.set(0.02, -0.034, 0);
+    this.model.position.set(0.02 * KNIFE_SCALE, -0.034 * KNIFE_SCALE, 0);
   }
 
   createInteractable(system) {
