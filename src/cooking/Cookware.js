@@ -81,6 +81,8 @@ function makeParticles(count = 28) {
   return pts;
 }
 
+const _wp = new THREE.Vector3();
+
 class CookwareInteractable extends Interactable {
   constructor(cw) {
     const w = cw.kind === 'pan' ? 0.27 : 0.23;
@@ -90,7 +92,10 @@ class CookwareInteractable extends Interactable {
     this.kind = 'cookware';
   }
 
-  get prompt() { return `調べる（火加減：${HEAT_LEVELS[this.cw.heat]}）`; }
+  get prompt() {
+    if (this.cw.burner == null) return '調べる（コンロの上に置くと火を付けられます）・「持つ」で運ぶ';
+    return `調べる（火加減：${HEAT_LEVELS[this.cw.heat]}）・「持つ」で運ぶ`;
+  }
 
   interact(game) { game.cookwareUI.open(this.cw); }
 }
@@ -100,7 +105,7 @@ export class Cookware {
    * @param kind 'pan' | 'pot'
    * @param burner ワールド座標（IH のガラス面）
    */
-  constructor(game, kind, burner, yaw = 0) {
+  constructor(game, kind, burner, yaw = 0, burnerIndex = null) {
     this.game = game;
     this.kind = kind;
     this.id = kind;           // レシピの記録用
@@ -109,6 +114,10 @@ export class Cookware {
     this.object = kind === 'pan' ? panModel() : potModel();
     this.object.position.copy(burner);
     this.object.rotation.y = yaw;
+    this.homeYaw = yaw;
+    this.home = burnerIndex;   // 元の口（リセットで戻す）
+    this.burner = burnerIndex; // 今のっている口（null＝コンロの外）
+    this.carried = false;      // 手に持っている
     this.object.scale.setScalar(COOKWARE_SCALE);
     this.S = COOKWARE_SCALE;
     game.scene.add(this.object);
@@ -173,6 +182,10 @@ export class Cookware {
   get heatName() { return HEAT_LEVELS[this.heat]; }
 
   setHeat(level) {
+    if (level > 0 && this.burner == null) {
+      this.game.ui.toast(`${this.name}をIHコンロの上に置くと火を付けられます`, 2000);
+      return;
+    }
     if (level !== this.heat) {
       logStep(level ? `${this.name}の火加減を${HEAT_LEVELS[level]}火にする` : `${this.name}の火を止める`, { cw: this, merge: 'heat' });
     }
@@ -270,6 +283,93 @@ export class Cookware {
     this.items = this.items.filter((i) => i !== item);
   }
 
+  /** 空にして最初の状態へ（料理リセット） */
+  reset() {
+    for (const it of this.items) { this.game.items._detach(it); it.object.removeFromParent(); }
+    this.items = [];
+    this.seasonings = [];
+    this.setHeat(0);
+    this.setLiquid(null);
+    this.autoStir = false;
+    if (this.lid) this.setLid(false);
+    this.temp = 22;
+    this.time = 0;
+    this.simmer = 0;
+    this.stirCount = 0;
+    this.sauce = null;
+    this.liquidMesh.visible = false;
+    this.returnHome();
+  }
+
+  // ---------------------------------------------------------------- 持ち運び
+  /** 持ち上げる：中の具も一緒に動く。コンロから離すので火は止める */
+  pickUp(hand) {
+    if (this.heat) this.setHeat(0);
+    this.autoStir = false;
+    this.game.interaction.remove(this.interactable);
+    for (const it of this.items) {
+      if (it.interactable) this.game.interaction.remove(it.interactable);
+      it.object.userData.carryScale = it.object.scale.clone();
+      this.object.attach(it.object);
+    }
+    this.burner = null;
+    this.ring.material.opacity = 0;
+    this.carried = true;
+    hand.add(this.object);
+    // 手元では小さめに（画面をふさがないように）。取っ手を右手側に
+    // フライパンは持ち手を手前（自分の方）に向けて持つ
+    if (this.kind === 'pan') { this.object.position.set(-0.14, 0.0, -0.2); this.object.rotation.set(0.6, -Math.PI / 2 + 0.35, 0); }
+    else { this.object.position.set(-0.06, -0.02, -0.1); this.object.rotation.set(0.75, 0, 0); }
+    this.object.scale.setScalar(0.8);
+    this.object.traverse((c) => { if (c.isMesh) c.castShadow = false; });
+  }
+
+  /** 置く。p＝置く場所（ワールド）、burner＝IH の口の番号（コンロの外なら null） */
+  putDown(p, yaw, burner = null) {
+    this.object.removeFromParent();
+    this.object.position.copy(p);
+    this.object.rotation.set(0, yaw, 0);
+    this.object.scale.setScalar(COOKWARE_SCALE);
+    this.object.traverse((c) => { if (c.isMesh && !c.userData.interactable) c.castShadow = true; });
+    this.game.scene.add(this.object);
+    this.object.updateMatrixWorld(true);
+    for (const it of this.items) {
+      this.game.scene.attach(it.object);
+      this._restoreScale(it);
+      if (it.interactable) this.game.interaction.add(it.interactable);
+    }
+    this.carried = false;
+    this.burner = burner;
+    if (burner != null) this.ring.position.copy(this.game.kitchen.burners[burner]).add(new THREE.Vector3(0, 0.001, 0));
+    this.game.interaction.add(this.interactable);
+    this.game.pipeline.requestShadowUpdate();
+  }
+
+  _restoreScale(it) {
+    const s = it.object.userData.carryScale;
+    if (s) { it.object.scale.copy(s); delete it.object.userData.carryScale; }
+  }
+
+  /** 持ったまま盛り付ける前に、中の具を鍋から外して元の大きさに戻す */
+  releaseItems() {
+    for (const it of this.items) { it.object.removeFromParent(); this._restoreScale(it); }
+  }
+
+  /** 元の口に戻す（料理リセット） */
+  returnHome() {
+    if (this.home == null) return;
+    if (this.carried) {
+      if (this.game.items.cwHeld === this) { this.game.items.cwHeld = null; this.game.items._notifyTool(); }
+      this.putDown(this.game.kitchen.burners[this.home], this.homeYaw, this.home);
+    } else {
+      this.object.position.copy(this.game.kitchen.burners[this.home]);
+      this.object.rotation.set(0, this.homeYaw, 0);
+      this.burner = this.home;
+      this.ring.position.copy(this.game.kitchen.burners[this.home]).add(new THREE.Vector3(0, 0.001, 0));
+      this.game.pipeline.requestShadowUpdate();
+    }
+  }
+
   // ---------------------------------------------------------------- 第5段階：味付け
   /** 調味料を入れる（g） */
   addSeasoning(id, g) {
@@ -310,6 +410,7 @@ export class Cookware {
     this.stirCount++;
     this.lastStir = performance.now() / 1000;
     if (!auto) logStep('混ぜる', { cw: this, merge: 'stir', count: (n) => `混ぜる（${n}回）` });
+    if (this.carried) return;
     const c = this.object.position;
     const R = this.innerR * this.S * 0.55;
     for (const it of this.items) {
@@ -386,6 +487,7 @@ export class Cookware {
     const dtSim = dt * SIM_SPEED;
     const L = this.liquid;
     const water = L === 'water';
+    if (this.burner == null && this.heat) this.heat = 0;
     const target = (water ? WATER_TARGET : L === 'deepOil' ? DEEP_TARGET : PAN_TARGET)[this.heat];
     const tau = (water ? TAU.water : L === 'deepOil' ? TAU.deepOil : TAU.pan)[this.heat] * (this.lid ? 0.7 : 1);
     this.temp += (target - this.temp) * (1 - Math.exp(-dtSim / tau));
@@ -399,7 +501,7 @@ export class Cookware {
     }
     if (this.items.length && this.temp > 85) this.simmer += dtSim * (this.lid ? 1.6 : 1);
     // 炒め続ける：自動で混ぜる
-    if (this.autoStir && this.items.length) {
+    if (this.autoStir && this.items.length && !this.carried) {
       this._stirTimer += dt;
       if (this._stirTimer > 1.4) { this._stirTimer = 0; this.stir(true); }
     }
@@ -438,12 +540,13 @@ export class Cookware {
     const life = p.userData.life, vel = p.userData.vel;
     const n = life.length;
     let spawn = Math.floor(rate * dt + Math.random()); // 1秒に rate 個くらい
-    const c = this.object.position;
+    const c = this.object.getWorldPosition(_wp);
+    const sc = this.carried ? 0.8 : this.S;
     for (let i = 0; i < n; i++) {
       if (life[i] < 0 && spawn >= 1) {
         spawn--;
-        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * this.innerR * this.S * 0.8;
-        pos.setXYZ(i, c.x + Math.cos(a) * r, c.y + (this.kind === 'pot' ? 0.12 : 0.03) * this.S, c.z + Math.sin(a) * r);
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * this.innerR * sc * 0.8;
+        pos.setXYZ(i, c.x + Math.cos(a) * r, c.y + (this.kind === 'pot' ? 0.12 : 0.03) * sc, c.z + Math.sin(a) * r);
         vel[i * 3] = (Math.random() - 0.5) * 0.03; vel[i * 3 + 1] = 0.12 + Math.random() * 0.08; vel[i * 3 + 2] = (Math.random() - 0.5) * 0.03;
         life[i] = 0;
       }
@@ -464,9 +567,8 @@ export class Cookware {
 export function createCookware(game) {
   const b = game.kitchen.burners;
   if (!b) return [];
-  // 2倍の大きさだと隣の口とぶつかるので、フライパンと鍋を少し外側へ離して置く
-  const away = new THREE.Vector3().subVectors(b[3], b[0]).setY(0).normalize().multiplyScalar(0.07);
-  const pan = new Cookware(game, 'pan', b[3].clone().add(away), Math.PI); // 取っ手はワールドの -x 側
-  const pot = new Cookware(game, 'pot', b[0].clone().sub(away), 0);
+  // 大きなコンロなので、フライパンと鍋を斜めの口に離して置く
+  const pan = new Cookware(game, 'pan', b[3], Math.PI / 2 + 0.5, 3); // 持ち手は手前（コンロの前に立つ人の側）に少し斜めに
+  const pot = new Cookware(game, 'pot', b[0], 0, 0);
   return [pan, pot];
 }

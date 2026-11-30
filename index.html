@@ -37,6 +37,7 @@
 
         <div id="top-bar">
           <button id="btn-landscape" class="icon-btn" aria-label="横向き・全画面" hidden>⤢</button>
+          <button id="btn-reset" class="icon-btn reset-btn" aria-label="料理をリセット" title="料理をリセット"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4"/></svg></button>
           <button id="btn-book" class="icon-btn book-btn" aria-label="料理図鑑"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h11a3 3 0 0 1 3 3v15H7a2 2 0 0 1-2-2zm2 14h10V6a1 1 0 0 0-1-1H7zM8 7h7v2H8zm0 3h5v2H8z"/></svg></button>
           <button id="btn-settings" class="icon-btn" aria-label="設定">⚙</button>
         </div>
@@ -127,6 +128,15 @@
             <button id="settings-apply" class="primary">適用</button>
             <button id="settings-close">閉じる</button>
           </div>
+        </div>
+      </div>
+
+      <!-- 料理リセットの確認 -->
+      <div id="reset-confirm" class="overlay" hidden>
+        <div class="panel reset-panel">
+          <h2>料理をリセットしますか？</h2>
+          <p>キッチンにある食材・お皿・フライパンと鍋の中身をすべて片付けて、最初の状態に戻します。<br><b>料理図鑑に保存した料理は消えません。</b></p>
+          <div class="buttons"><button id="reset-no">やめる</button><button id="reset-yes" class="primary danger-fill">リセットする</button></div>
         </div>
       </div>
 

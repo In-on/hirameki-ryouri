@@ -751,3 +751,12 @@ table.bk-cmp em.up { color: #f3b46a; } table.bk-cmp em.down { color: #8fb4e8; }
   .ex-row small { display: none; }
   .bk-cmp-recipe { grid-template-columns: 1fr; }
 }
+
+/* 料理リセット */
+.reset-btn svg { width: 20px; height: 20px; color: #f3cf9a; }
+#reset-confirm { background: rgba(0,0,0,0.55); z-index: 40; }
+.reset-panel { width: min(90vw, 380px); text-align: center; }
+.reset-panel p { font-size: 13px; line-height: 1.7; color: var(--ink-dim); }
+.reset-panel p b { color: var(--ink); }
+.reset-panel .buttons { justify-content: center; }
+.danger-fill { background: linear-gradient(180deg, #e9876f, #c4543c) !important; color: #fff !important; }

@@ -92,7 +92,37 @@ export function buildKitchen(M) {
   // シンクの当たり判定（水道の操作は Sink.js が受け持つ）
   const sinkHit = hitBox(root, 0.5, 0.45, 0.75, sinkWorld.x, sinkWorld.y + 0.05, sinkWorld.z);
 
-  // ---------------- ダイニング（以前の正面の壁をなくして広げた場所） ----------------
+  // ---------------- キッチンとダイニングの境目：左右に以前の戸棚を戻す（真ん中は通り道） ----------------
+  const cornerLen = (ROOM.x1 - DIM.baseDepth) - 1.85; // 左右とも 1.13m
+  for (const [x, ends] of [[ROOM.x0 + DIM.baseDepth, {}], [1.85, {}]]) {
+    b.push(x, 0, KITCHEN_Z0, 0);
+    baseRun(ctx, cornerLen, ends);
+    const u = upperRun(ctx, cornerLen, ends);
+    lightSpec.underCabinet.push({ ...u, important: false });
+    b.pop();
+  }
+  b.push(-1.85, 0, KITCHEN_Z0, 0);
+  tallPantry(ctx, 1.0, 2.45, 0.62, '食材棚', fillPantry);
+  b.pop();
+  b.push(0.85, 0, KITCHEN_Z0, 0);
+  tallPantry(ctx, 1.0, 2.45, 0.62, '収納（調理器具）', fillCookware);
+  b.pop();
+  // 戸棚の裏（ダイニング側）は壁にする。真ん中 1.7m は通り道
+  {
+    const H = ROOM.ceiling, t = 0.1, zw = KITCHEN_Z0 - t / 2;
+    for (const [xa, xb2] of [[ROOM.x0, -0.85], [0.85, ROOM.x1]]) {
+      const w = xb2 - xa, cx = (xa + xb2) / 2;
+      b.box('plaster', w, H, t, cx, H / 2, zw);
+      b.box('walnutDark', w, 0.08, 0.015, cx, 0.04, KITCHEN_Z0 - t - 0.0075); // 幅木
+      // 通り道の側の小口（木の枠）
+      const ex = xa === ROOM.x0 ? xb2 : xa;
+      b.box('walnut', 0.04, H, t + 0.66, ex, H / 2, KITCHEN_Z0 + 0.28, { grain: 'v' });
+      ctx.addCollider(xa, xb2, KITCHEN_Z0 - t, KITCHEN_Z0);
+    }
+    b.box('walnutDark', 1.7 + 0.08, 0.3, t + 0.66, 0, H - 0.15, KITCHEN_Z0 + 0.28); // 通り道の上の梁
+  }
+
+  // ---------------- ダイニング（キッチンの奥に広げた場所） ----------------
   const din = dining(ctx, 0, -6.45, ROOM.z0, ROOM.ceiling);
   interactables.push(new Inspectable({
     name: 'ダイニングテーブル', description: 'お皿に盛り付けた料理をここに置くと、審査員が味・火の通り・見た目などを採点します。',
@@ -106,7 +136,7 @@ export function buildKitchen(M) {
   oven(ctx, isl.ovenFront, isl.ovenWidth, isl.bodyH, isl.ovenRot);
   const ih = new Inspectable({
     name: 'IHコンロ', description: 'IHコンロ。フライパンと鍋がのっています。フライパンや鍋を狙って「調理」で火加減を変えられます。',
-    hitMeshes: [hitBox(root, 0.74, 0.04, 0.52, isl.cooktop.x, isl.cooktop.y, isl.cooktop.z)],
+    hitMeshes: [hitBox(root, 1.14, 0.04, 0.76, isl.cooktop.x, isl.cooktop.y, isl.cooktop.z)],
   });
   const table = new Inspectable({
     name: '作業台', description: '木の作業台。まな板の上に食材を置き、包丁を持って「切る」と切れます。',
@@ -149,6 +179,8 @@ export function buildKitchen(M) {
     burners: isl.burners,
     sink: { spout: ctx.sinkSpout, bottom: ctx.sinkBottom, hit: sinkHit },
     diningTable: din.tableTop,
+    // 通り道の暖簾を掛ける所（梁のキッチン側の下）
+    noren: { x: 0, y: ROOM.ceiling - 0.3, z: KITCHEN_Z0 + 0.28 + 0.38 + 0.03, width: 1.62 },
     plateSpot: new THREE.Vector3(ROOM.x1 - 0.34, DIM.counterTop, -3.45), // お皿置き場（右のカウンターの奥）
     anchors: { cooktop: isl.cooktop, board: isl.board, sink: sinkWorld },
   };

@@ -102,19 +102,20 @@ export function judgeDish(dish) {
   }
 
   // 1) 味：塩分 0.6〜1.2% がちょうど良い。旨味は多いほど良い。苦味・辛味が強すぎると減点
-  let taste = 30;
+  let taste = 26;
   const sp = t.saltPct;
-  if (sp < 0.6) taste -= Math.min(14, (0.6 - sp) * 22);
-  if (sp > 1.2) taste -= Math.min(18, (sp - 1.2) * 14);
-  taste += Math.min(4, (t.scores.umami - 50) / 10);
+  if (sp < 0.75) taste -= Math.min(18, (0.75 - sp) * 30);
+  if (sp > 1.05) taste -= Math.min(22, (sp - 1.05) * 24);
+  taste += Math.max(-6, Math.min(4, (t.scores.umami - 55) / 8));
+  if (!dish.seasonings.some((s) => s.id !== 'oil' && s.g >= 0.5)) taste -= 5; // 味付けなし
   if (t.scores.bitter > 35) taste -= Math.min(10, (t.scores.bitter - 35) / 3);
   if (t.scores.spicy > 75) taste -= 4;
   if (t.scores.sour > 70) taste -= 4;
   taste = Math.round(Math.max(0, Math.min(30, taste)));
   parts.push({ name: '味', score: taste, max: 30, comment: `塩分 約${sp.toFixed(2)}%（${saltWord(sp)}）、旨味 ${t.scores.umami}` });
-  if (sp < 0.6) notes.push('全体に味が薄めです。醤油や塩を少し足すと、ぐっと良くなります。');
+  if (sp < 0.75) notes.push('全体に味が薄めです。醤油や塩を少し足すと、ぐっと良くなります。');
   else if (sp > 1.6) notes.push('塩気がかなり強いです。調味料を控えめにしてみましょう。');
-  else if (sp > 1.2) notes.push('少し塩気が強めです。ご飯に合う味ですが、調味料をほんの少し減らしても良いでしょう。');
+  else if (sp > 1.05) notes.push('少し塩気が強めです。調味料をほんの少し減らしてみましょう。');
   else notes.push('塩加減はちょうど良いです。');
 
   // 2) 火の通り：肉・魚介は中まで火が通っているか（生・加熱不足は大きく減点）。焦げも減点
@@ -140,7 +141,7 @@ export function judgeDish(dish) {
 
   // 3) 見た目：焼き色（こんがり 30〜80% が理想）・彩り（食材の種類）・たれのツヤ
   const kinds = new Set(dish.foods.map((f) => f.ingredient.id)).size;
-  let look = 4 + Math.min(6, kinds * 2);
+  let look = kinds >= 4 ? 9 : kinds === 3 ? 7 : kinds === 2 ? 4 : 1;
   const grilled = A.doneness.filter((d) => d.state === 'grilled' || d.state === 'fried');
   if (grilled.length) {
     const avgB = grilled.reduce((s, d) => s + d.brown, 0) / grilled.length;
@@ -165,8 +166,19 @@ export function judgeDish(dish) {
   parts.push({ name: '栄養バランス', score: nutS, max: 15, comment: `約${kcal}kcal・たんぱく質 約${A.nutrition.protein}g・野菜${veg ? 'あり' : 'なし'}` });
   if (!veg) notes.push('野菜を加えると栄養のバランスが良くなります。');
 
-  const total = Math.max(0, Math.min(100, parts.reduce((s, p) => s + p.score, 0) - (undercooked ? 10 : 0)));
-  const rank = total >= 90 ? 'S' : total >= 80 ? 'A' : total >= 65 ? 'B' : total >= 50 ? 'C' : 'D';
+  let total = parts.reduce((s, p) => s + p.score, 0);
+  // 大きな減点（審査員はここをとても厳しく見る）
+  const burntW = A.doneness.filter((d) => d.state === 'burnt').reduce((s, d) => s + d.weight, 0);
+  const allW = A.doneness.reduce((s, d) => s + d.weight, 0) || 1;
+  if (undercooked) { total -= 25; total = Math.min(total, 30); }                       // 生肉・生の魚介は食べられない
+  if (burntW > 0) { total -= 12 + Math.round((burntW / allW) * 30); total = Math.min(total, 55); } // 焦げ
+  if (kinds === 1) { total -= 15; notes.push('具が1種類だけです。ほかの食材を組み合わせると、ぐっと料理らしくなります。'); }
+  else if (kinds === 2) { total -= 5; notes.push('具をもう1〜2種類増やすと、味にも見た目にも深みが出ます。'); }
+  total = Math.round(Math.max(0, Math.min(100, total)));
+  // S は「ほぼ完璧」の時だけ：3種類以上・ちょうど良い塩分・焦げ／加熱不足なし・こんがり・相性あり
+  const avgBrown = grilled.length ? grilled.reduce((s, d) => s + d.brown, 0) / grilled.length : 50;
+  const perfect = kinds >= 3 && sp >= 0.75 && sp <= 1.05 && !undercooked && !burntW && avgBrown >= 30 && avgBrown <= 80 && A.pairs.some((p) => p.score > 0);
+  const rank = total >= 92 && perfect ? 'S' : total >= 80 ? 'A' : total >= 66 ? 'B' : total >= 50 ? 'C' : 'D';
   const opener = { S: '見事な一皿です！', A: 'とてもおいしい料理です。', B: 'おいしくできています。', C: 'もう一工夫でぐっと良くなります。', D: '残念ながら、改善の余地が大きいです。' }[rank];
   return { total, rank, parts, review: `${opener}${notes.join('')}`, A };
 }

@@ -289,12 +289,15 @@ export function island(ctx, cx, cz, w, l, rotY = 0) {
   ctx.addSurfaceLocal(-w / 2, w / 2, -l / 2, l / 2, H, 'アイランド');
   ctx.addSurfaceLocal(-tableW / 2, tableW / 2, tableZ - tableD / 2, tableZ + tableD / 2, H + 0.03, '木の作業台');
   // IHコンロ（黒いガラス、オーブンの真上）
-  const ckZ = l / 2 - 0.36;
-  b.box('blackGlass', 0.72, 0.008, 0.5, 0, H + 0.004, ckZ, { radius: 0.003 });
-  for (const [x, z, r] of [[-0.18, -0.1, 0.1], [0.18, -0.1, 0.09], [-0.18, 0.12, 0.08], [0.18, 0.12, 0.1]]) {
-    b.add('darkMetal', new THREE.TorusGeometry(r, 0.0025, 4, 40), x, H + 0.0085, ckZ + z, { rotX: -Math.PI / 2 });
+  // IHコンロ（大きめ：2倍のフライパン・鍋がゆったり置ける）
+  const ckZ = l / 2 - 0.44;
+  const BURNERS = [[-0.28, -0.16, 0.15], [0.28, -0.16, 0.14], [-0.28, 0.17, 0.13], [0.28, 0.17, 0.15]];
+  b.box('blackGlass', 1.12, 0.008, 0.74, 0, H + 0.004, ckZ, { radius: 0.004 });
+  for (const [x, z, r] of BURNERS) {
+    b.add('darkMetal', new THREE.TorusGeometry(r, 0.0028, 4, 48), x, H + 0.0085, ckZ + z, { rotX: -Math.PI / 2 });
+    b.add('darkMetal', new THREE.TorusGeometry(r * 0.45, 0.002, 4, 32), x, H + 0.0085, ckZ + z, { rotX: -Math.PI / 2 });
   }
-  b.box('darkMetal', 0.2, 0.0015, 0.03, 0, H + 0.0085, ckZ + 0.22);
+  b.box('darkMetal', 0.34, 0.0015, 0.035, 0, H + 0.0085, ckZ + 0.33);
 
   // 接地影
   b.add('contactShadow', new THREE.PlaneGeometry(w + 0.5, l + 0.5), 0, 0.003, 0, { rotX: -Math.PI / 2, uv: false });
@@ -302,7 +305,7 @@ export function island(ctx, cx, cz, w, l, rotY = 0) {
   const out = {
     cooktop: b.toWorld(0, H + 0.01, ckZ),
     // IH の4口（ワールド座標、ガラス面の高さ）と、コンロの向き（ローカル -z がワールドで向く方向の角度）
-    burners: [[-0.18, -0.1], [0.18, -0.1], [-0.18, 0.12], [0.18, 0.12]].map(([x, z]) => b.toWorld(x, H + 0.008, ckZ + z)),
+    burners: BURNERS.map(([x, z]) => b.toWorld(x, H + 0.008, ckZ + z)),
     rotY,
     board: b.toWorld(0, H + 0.03, tableZ),
     boardSize: { w: tableW, d: tableD },

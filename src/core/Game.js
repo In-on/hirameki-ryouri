@@ -24,6 +24,7 @@ import { preloadIngredientModels } from '../ingredients/IngredientModels.js';
 import { Music } from '../audio/Music.js';
 import { sfx, setVolumes, audioContext } from '../audio/Sfx.js';
 import { HingedDoor } from '../interaction/Interactable.js';
+import { createNoren } from '../world/props/Noren.js';
 import { Cutting } from '../cooking/Cutting.js';
 import { canCut } from '../cooking/CutProfiles.js';
 
@@ -110,6 +111,9 @@ export class Game {
 
     // ---- 加熱（第4段階）：IH の上のフライパン・鍋 ----
     this.cookware = createCookware(this);
+    // ---- ダイニングへの通り道の暖簾 ----
+    const nr = this.kitchen.noren;
+    if (nr) this.noren = createNoren(this.scene, nr.x, nr.y, nr.z, nr.width, 0.55);
     this.cookwareUI = new CookwareUI(this);
     // ---- 包丁モード：包丁を持って「調理」→ 空中で包丁を動かして好きな所を切る ----
     this.knifeMode = new KnifeMode(this);
@@ -126,6 +130,12 @@ export class Game {
     // ---- 料理図鑑（第7段階） ----
     this.bookUI = new BookUI(this);
     document.getElementById('btn-book').addEventListener('click', () => { if (this.started) this.bookUI.open(); });
+    // ---- 料理リセット（右上のボタン → 確認してから） ----
+    const rc = document.getElementById('reset-confirm');
+    document.getElementById('btn-reset').addEventListener('click', () => { if (this.started) { this.input.keys.clear(); rc.hidden = false; } });
+    document.getElementById('reset-no').addEventListener('click', () => { rc.hidden = true; });
+    rc.addEventListener('pointerdown', (e) => { if (e.target === rc) rc.hidden = true; });
+    document.getElementById('reset-yes').addEventListener('click', () => { rc.hidden = true; this.resetCooking(); });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyB' && this.started && !this.modalOpen && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) this.bookUI.open();
     });
@@ -242,12 +252,44 @@ export class Game {
     this.ui.updateOrientationHint();
   }
 
+  /** 料理をリセット：食材・お皿・鍋の中身を片付け、包丁・フライパン・鍋を元の場所へ（図鑑は残す） */
+  resetCooking() {
+    this.knifeMode?.exit();
+    this.cookwareUI?.close();
+    this.seasonUI?.close();
+    this.dishUI?.close();
+    this.cutUI?.close();
+    this.ingredientUI?.close();
+    if (this.ingredientUI) this.ingredientUI.infoPanel.hidden = true;
+    const items = this.items;
+    // 手に持っている物
+    while (items.stack.length) { const it = items._popHeld(); items._disposeItem(it); }
+    // 置いてある物（食材・お皿）
+    for (const it of [...items.placed]) { items._detach(it); it.object.removeFromParent(); }
+    items.placed = [];
+    // フライパン・鍋
+    for (const cw of this.cookware || []) cw.reset();
+    // 包丁を元の場所へ
+    const ks = this.kitchen.knifeSpot;
+    if (items.tool) { items.tool = null; items._handBaseX = 0.2; items._notifyTool(); }
+    const k = items.knife;
+    if (k.interactable) items._detach(k, false);
+    items.placedTools = items.placedTools.filter((t) => t !== k);
+    if (ks) items._putTool(k, ks.position.clone(), ks.yaw);
+    if (this.sink?.on) this.sink.toggle(false);
+    items._notify();
+    this.pipeline.requestShadowUpdate();
+    sfx('trash');
+    this.ui.toast('料理をリセットしました（料理図鑑はそのままです）', 2400);
+  }
+
   /** 冷蔵庫・詳細・設定などの画面を開いている間はゲーム操作を止める */
   get modalOpen() {
     return this.ui.settingsOpen || (this.ingredientUI && this.ingredientUI.isOpen)
       || (this.cutUI && this.cutUI.isOpen) || (this.cutting && this.cutting.busy)
       || (this.cookwareUI && this.cookwareUI.isOpen) || (this.knifeMode && this.knifeMode.active)
-      || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen) || (this.bookUI && this.bookUI.isOpen);
+      || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen) || (this.bookUI && this.bookUI.isOpen)
+      || !document.getElementById('reset-confirm').hidden;
   }
 
   openFridgePanel() {
@@ -282,6 +324,7 @@ export class Game {
     if (this.knifeMode) this.knifeMode.update(dt);
     if (this.dishUI) this.dishUI.update(dt);
     if (this.sink) this.sink.update(dt);
+    if (this.noren) this.noren.update(dt, this.player.position);
     // 加熱は画面を開いている間も進む（時間は止まらない）
     if (this.started && this.cookware) {
       let moved = false;
@@ -309,7 +352,10 @@ export class Game {
     const cw = this._targetCookware(cur);
     let p = cur;
     const dishT = cur && cur.kind === 'food' && cur.item.isDish ? cur.item : null;
-    if (items.held && cw) {
+    if (items.cwHeld) {
+      const h = items.cwHeld;
+      p = dishT ? { name: h.name, prompt: 'お皿に盛り付ける' } : items.aimSurface ? { name: h.name, prompt: '置く（IHの口の上なら火を付けられる）' } : { name: h.name, prompt: '置く場所を狙ってください' };
+    } else if (items.held && cw) {
       const h = items.held;
       p = h.isDish ? { name: '料理', prompt: `${cw.name}から盛り付ける` }
         : { name: h.name, prompt: h.ingredient.category === 'seasoning' ? `${cw.name}に入れる（分量を決める）` : `${cw.name}に入れる` };
@@ -348,6 +394,23 @@ export class Game {
     const canPlace = items.held && items.aimSurface && surfaceOk;
     const isFood = cur && cur.kind === 'food';
     const cw = this._targetCookware(cur);
+
+    // フライパン・鍋を持っている時：お皿を狙う＝盛り付け、それ以外は置く
+    if (items.cwHeld) {
+      const held = items.cwHeld;
+      const dishAim = cur && cur.kind === 'food' && cur.item.isDish ? cur.item : null;
+      if (dishAim && ['use', 'grab', 'place'].includes(action)) {
+        if (!held.items.length) { ui.toast(`${held.name}に盛り付ける物がありません`, 1600); return; }
+        held.releaseItems();
+        items.plateFrom(dishAim, held);
+        items._refreshInteractable(dishAim);
+        return;
+      }
+      if (['use', 'grab', 'place'].includes(action)) { items.placeCookware(); return; }
+      if (action === 'cook' || action === 'inspect') { this.cookwareUI.open(held); return; }
+    }
+    // 何も持たずにフライパン・鍋を「持つ」→ 持ち上げる
+    if (action === 'grab' && cur && cur.kind === 'cookware' && !items.held) { items.pickUpCookware(cur.cw); return; }
 
     // 食材を持ってフライパン・鍋を狙う → 入れる（どのボタンでも）
     // 食材・調味料を持って、置いてあるお皿を狙う → のせる・かける

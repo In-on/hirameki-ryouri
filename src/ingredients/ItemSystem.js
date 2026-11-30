@@ -79,6 +79,7 @@ export class ItemSystem {
     this.interaction = game.interaction;
     this.stack = [];       // 手に持っている食材（最後が一番上）
     this.tool = null;      // 手に持っている道具（今は包丁のみ）
+    this.cwHeld = null;    // 手に持っているフライパン・鍋
     this.placed = [];
     this.placedTools = [];
     this.onHeldChange = null;
@@ -517,9 +518,86 @@ export class ItemSystem {
     return made;
   }
 
+  /**
+   * 包丁で自由に切った後の形に差し替える。切れは別々の形のまま1つの食材にまとめるので、
+   * 「持つ」で全部まとめて持てる（フライパンにもまとめて入る）
+   */
+  replaceFreeCut(item, object, thickness) {
+    this._detach(item, false);
+    item.object.removeFromParent();
+    object.userData.foodItem = item;
+    item.object = object;
+    const prev = item.cut?.style === 'free' ? item.cut.pieceCount : 1;
+    item.cut = {
+      style: 'free', name: '手切り', pieceCount: prev + 1, estCount: prev + 1, weights: [item.weight],
+      pieceSize: Math.max(0.003, Math.min(item.cut?.style === 'free' ? item.cut.pieceSize : 1, thickness)),
+    };
+    this.scene.add(object);
+    if (item.cook) applyCookLook(item);
+    item.interactable = new FoodInteractable(item, this);
+    this.interaction.add(item.interactable);
+    if (!this.placed.includes(item)) this.placed.push(item);
+    logStep(`${item.name}を包丁で切る（${item.cut.pieceCount}切れ）`, { items: [item], merge: `free-${item.uid}`, count: () => `${item.name}を包丁で切る（${item.cut.pieceCount}切れ）` });
+    this.game.pipeline.requestShadowUpdate();
+  }
+
+  // ---------------------------------------------------------------- フライパン・鍋を持つ
+  pickUpCookware(cw) {
+    if (this.tool) { this.game.ui.toast('包丁を置いてから、フライパンや鍋を持ってください', 2000); return false; }
+    if (this.cwHeld) { this.game.ui.toast(`もう${this.cwHeld.name}を持っています`, 1600); return false; }
+    cw.pickUp(this.toolHand);
+    this.cwHeld = cw;
+    sfx('pick');
+    this.game.ui.toast(`${cw.name}を持ちました。IHコンロの口を狙って置くと、また火を付けられます`, 2400);
+    this._notifyTool();
+    this.game.pipeline.requestShadowUpdate();
+    return true;
+  }
+
+  /** 持っているフライパン・鍋を、狙っている場所に置く。IH の上なら近い口にのせる */
+  placeCookware() {
+    const cw = this.cwHeld;
+    if (!cw) return false;
+    const s = this.aimSurface;
+    if (!s) { this.game.ui.toast('置く場所（作業台・IHコンロ）に狙いを合わせてください', 1800); return false; }
+    const burners = this.game.kitchen.burners || [];
+    const others = (this.game.cookware || []).filter((o) => o !== cw);
+    // 近い空いた口
+    let best = -1, bestD = 0.34;
+    burners.forEach((b, i) => {
+      if (others.some((o) => o.burner === i)) return;
+      const d = Math.hypot(b.x - this.aimPoint.x, b.z - this.aimPoint.z);
+      if (Math.abs(b.y - s.y) < 0.05 && d < bestD) { bestD = d; best = i; }
+    });
+    // フライパンは持ち手が自分の方（手前）に来る向きで置く
+    const yaw = cw.kind === 'pan' ? this.game.player.yaw - Math.PI / 2 : cw.homeYaw;
+    if (best >= 0) {
+      cw.putDown(burners[best].clone(), yaw, best);
+    } else {
+      // コンロの外：他の物とぶつからないよう、面の中に収める
+      const R = (cw.kind === 'pan' ? 0.26 : 0.24);
+      const p = this.aimPoint.clone();
+      p.x = s.x1 - s.x0 < R * 2 ? (s.x0 + s.x1) / 2 : THREE.MathUtils.clamp(p.x, s.x0 + R, s.x1 - R);
+      p.z = s.z1 - s.z0 < R * 2 ? (s.z0 + s.z1) / 2 : THREE.MathUtils.clamp(p.z, s.z0 + R, s.z1 - R);
+      p.y = s.y;
+      for (const o of others) {
+        if (o.carried) continue;
+        const d = Math.hypot(o.object.position.x - p.x, o.object.position.z - p.z);
+        if (d < 0.5) { this.game.ui.toast(`${o.name}とぶつかります。少し離して置いてください`, 1800); return false; }
+      }
+      cw.putDown(p, yaw, null);
+    }
+    this.cwHeld = null;
+    sfx('place');
+    if (best < 0) this.game.ui.toast(`${cw.name}を置きました（火を付けるときは IHコンロの上へ）`, 1800);
+    this._notifyTool();
+    return true;
+  }
+
   // ---------------------------------------------------------------- 包丁
   pickUpTool(tool) {
     if (this.tool) { this.game.ui.toast('もう包丁を持っています'); return; }
+    if (this.cwHeld) { this.game.ui.toast(`${this.cwHeld.name}を置いてから、包丁を持ってください`, 2000); return; }
     this.placedTools = this.placedTools.filter((t) => t !== tool);
     if (tool.interactable) { this.interaction.remove(tool.interactable); tool.interactable = null; }
     this._attachToolToHand(tool);
@@ -597,7 +675,7 @@ export class ItemSystem {
     // 置き場所の判定（何か持っている時だけ）
     this.aimSurface = null;
     this.marker.visible = false;
-    if (!this.held && !this.tool) return;
+    if (!this.held && !this.tool && !this.cwHeld) return;
     this.raycaster.setFromCamera(aimNdc, this.camera);
     const hit = this.raycaster.intersectObjects(this.surfaceMeshes, false)[0];
     if (hit) {

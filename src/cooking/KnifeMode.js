@@ -214,24 +214,30 @@ export class KnifeMode {
       const res = sliceObject(item.object, plane, capMaterial(item.ingredient.id));
       if (!res) continue;
       const total = res.volumes[0] + res.volumes[1] || 1;
-      const parts = res.meshes.map((mesh, i) => {
-        // 位置をそろえる：形の底の中心を原点に
-        mesh.geometry.computeBoundingBox();
-        const bb = mesh.geometry.boundingBox;
-        const base = new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
+      // 切れた2つの形は別々の物体のまま、1つの食材としてまとめる（持つ時はまとめて持てる）
+      const box = new THREE.Box3();
+      for (const m of res.meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); }
+      const base = new THREE.Vector3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
+      const obj = new THREE.Group();
+      let thin = Infinity;
+      res.meshes.forEach((mesh, i) => {
         mesh.geometry.translate(-base.x, -base.y, -base.z);
+        mesh.geometry.computeBoundingBox();
         mesh.geometry.computeBoundingSphere();
-        const obj = new THREE.Group();
+        const sz = mesh.geometry.boundingBox.getSize(new THREE.Vector3());
+        thin = Math.min(thin, sz.x, sz.y, sz.z);
+        // 切り口から少し離して、分かれたのが分かるように
+        mesh.position.copy(n).multiplyScalar(i === 0 ? 0.006 : -0.006);
         obj.add(mesh);
-        // 切り口から少し離して、2つに分かれたのが分かるように
-        obj.position.copy(base).addScaledVector(n, i === 0 ? 0.006 : -0.006);
-        const size = bb.getSize(new THREE.Vector3());
-        obj.userData = { size, bottom: 0, ingredientId: item.ingredient.id, scale: FOOD_SCALE, freeCut: true };
-        return { object: obj, weight: Math.max(1, Math.round((item.weight * res.volumes[i]) / total)) };
       });
-      g.items.splitItem(item, parts);
+      obj.position.copy(base);
+      obj.updateMatrixWorld(true);
+      const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+      obj.userData = { size, bottom: 0, ingredientId: item.ingredient.id, scale: FOOD_SCALE, freeCut: true };
+      const wA = Math.max(1, Math.round((item.weight * res.volumes[0]) / total));
+      g.items.replaceFreeCut(item, obj, thin / FOOD_SCALE);
       cutAny = true;
-      g.ui.toast(`${item.name}を切りました（${parts[0].weight}g と ${parts[1].weight}g）`, 1800);
+      g.ui.toast(`${item.name}を切りました（${wA}g と ${item.weight - wA}g・全部で${item.cut.pieceCount}切れ）。「持つ」でまとめて持てます`, 2200);
     }
     if (!cutAny && !items.length) g.ui.toast('包丁の下に食材がありません。まな板の上の食材の上に動かしましょう', 1800);
     g.pipeline.requestShadowUpdate();

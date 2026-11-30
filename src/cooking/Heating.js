@@ -138,16 +138,20 @@ export function applyCookLook(item) {
   // 2) ツヤ：油で焼く・揚げるとテカる、茹でるとしっとり
   const gloss = c.method === 'boil' ? 0.32 : c.method === 'fry' ? 0.22 : 0.3;
   item.object.traverse((o) => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.interactable) return;
     if (!o.userData.cookMat) {
-      // この食材専用の質感にする（他の同じ食材の見た目を変えないように）
-      o.material = o.material.clone();
+      // この食材専用の質感にする（他の同じ食材の見た目を変えないように）。切り口つきの形は質感が複数
+      o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
       o.userData.cookMat = true;
-      o.userData.baseColor = o.material.color.clone();
-      o.userData.baseRough = o.material.roughness;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      o.userData.baseColor = ms.map((m) => m.color.clone());
+      o.userData.baseRough = ms.map((m) => m.roughness);
     }
-    o.material.color.copy(o.userData.baseColor).multiply(f);
-    o.material.roughness = THREE.MathUtils.lerp(o.userData.baseRough, gloss, Math.min(1, d + smooth(b, 0, 0.3)));
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    ms.forEach((m, i) => {
+      m.color.copy(o.userData.baseColor[i]).multiply(f);
+      m.roughness = THREE.MathUtils.lerp(o.userData.baseRough[i], gloss, Math.min(1, d + smooth(b, 0, 0.3)));
+    });
   });
   // 3) 形：火が通るほど縮む（肉は縮んで厚く、野菜はしんなり低く）
   const [sx, sy] = info.shrink;
