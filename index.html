@@ -36,6 +36,7 @@
         <div id="toast" hidden></div>
 
         <div id="top-bar">
+          <button id="btn-landscape" class="icon-btn" aria-label="横向き・全画面" hidden>⤢</button>
           <button id="btn-settings" class="icon-btn" aria-label="設定">⚙</button>
         </div>
 
@@ -129,7 +130,11 @@
       </div>
 
       <div id="fps" hidden></div>
-      <div id="rotate-hint" hidden>端末を横向きにすると遊びやすくなります</div>
+      <div id="rotate-hint" hidden>
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="16" y="6" width="16" height="30" rx="3" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="24" cy="31" r="1.6" fill="currentColor"/><path d="M8 38a18 18 0 0 0 14 6" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m20 41 2.5 3-3.5 1.5" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+        <b>スマホを横向きにしてください</b>
+        <span>向きが変わらない時は、画面の向きのロックを解除してください</span>
+      </div>
     </div>
     <script type="module" src="./src/main.js"></script>
   </body>

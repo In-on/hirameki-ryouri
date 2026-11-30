@@ -140,6 +140,7 @@ export class Game {
     };
     ui.onVolume = (v) => setVolumes(v);
     ui.onMusicPreset = (id) => this.music?.setPreset(id);
+    ui.onLandscape = () => this.goLandscape();
     HingedDoor.onSound = (open) => sfx(open ? 'doorOpen' : 'doorClose');
     // 画面のボタンを押した時の小さな音
     document.addEventListener('click', (e) => {
@@ -160,8 +161,29 @@ export class Game {
     this.music = new Music(this.ui.settings.bgm);
     this.music.start();
     this.input.enabled = true;
+    // スマホ：全画面にして横向きに固定（ボタンを押した瞬間しかブラウザが許可しない）
+    if (this.input.touchMode) this.goLandscape();
     this.ui.hideLoading();
     this.ui.toast(this.input.touchMode ? '冷蔵庫に狙いを合わせて「持つ」で開け、食材を取り出してみましょう' : '冷蔵庫をクリックして開け、食材を取り出してみましょう', 4000);
+  }
+
+  /**
+   * スマホを横向き・全画面にする。
+   * Android の Chrome などは全画面にした後なら向きを固定できる。
+   * iPhone の Safari は向きの固定に対応していないので、横向きにするよう案内を出す。
+   */
+  async goLandscape() {
+    const el = document.documentElement;
+    try {
+      if (!document.fullscreenElement) {
+        if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+    } catch { /* 全画面にできない端末もある */ }
+    try {
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+    } catch { /* 向きを固定できない端末（iPhone など）は案内で対応 */ }
+    setTimeout(() => this._onResize(), 300);
   }
 
   /**
@@ -186,10 +208,12 @@ export class Game {
     const w = window.innerWidth, h = window.innerHeight;
     const aspect = w / h;
     this.camera.aspect = aspect;
-    // 縦画面でも横方向の視野が狭くなりすぎないよう、横の視野角を基準にする
-    const hFov = aspect >= 1 ? 92 : 84;
+    // 横画面：横の視野角 92° を基準にする（PC と同じ見え方）
+    // 縦画面：横を基準にすると縦の視野が 100° 近くまで広がり、天井と床ばかり見えて
+    //         「視点が低い」ように見えるので、縦の視野角を 72° までにする
+    const hFov = 92;
     const vFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(hFov) / 2) / aspect));
-    this.camera.fov = THREE.MathUtils.clamp(vFov, 50, 100);
+    this.camera.fov = aspect >= 1 ? THREE.MathUtils.clamp(vFov, 50, 80) : 72;
     this.camera.updateProjectionMatrix();
     this.pipeline.resize(w, h);
     this.ui.updateOrientationHint();

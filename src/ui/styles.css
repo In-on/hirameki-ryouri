@@ -557,3 +557,17 @@ body.touch .sheet-hints { display: none; }
 /* 取り出すボタンは右側の下に固定（説明が長くても見える） */
 .sheet-main aside #fridge-take { position: sticky; bottom: 0; flex: none; }
 .sheet-main aside .hand-count { position: sticky; bottom: 56px; background: linear-gradient(transparent, rgba(30,22,15,0.95) 40%); margin: 0; padding: 14px 0 6px; }
+
+/* 縦向きの時の案内（スマホ） */
+#rotate-hint {
+  left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: 6px; text-align: center;
+  width: min(80vw, 300px); padding: 18px 18px 16px; border-radius: 18px;
+  background: rgba(24,18,14,0.88); border: 1px solid rgba(227,176,98,0.45); font-size: 12px;
+}
+#rotate-hint[hidden] { display: none !important; }
+#rotate-hint svg { width: 54px; height: 54px; color: #f3cf9a; animation: tilt 2.2s ease-in-out infinite; }
+#rotate-hint b { font-size: 15px; letter-spacing: 0.06em; }
+#rotate-hint span { color: var(--ink-dim); line-height: 1.5; }
+@keyframes tilt { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
+#top-bar { display: flex; gap: 8px; }

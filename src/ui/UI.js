@@ -29,6 +29,7 @@ export class UI {
       close: $('settings-close'),
       fps: $('fps'),
       rotateHint: $('rotate-hint'),
+      landscapeBtn: $('btn-landscape'),
       inspectBtn: document.querySelector('.act[data-action="inspect"]'),
     };
     this.settings = loadSettings();
@@ -67,7 +68,10 @@ export class UI {
 
   updateOrientationHint() {
     const portrait = window.innerHeight > window.innerWidth;
-    this.el.rotateHint.hidden = !(portrait && !this.el.touch.hidden);
+    const touch = !this.el.touch.hidden;
+    this.el.rotateHint.hidden = !(portrait && touch);
+    // スマホで全画面・横向きをやめた時に、もう一度戻せるボタン
+    this.el.landscapeBtn.hidden = !(touch && (portrait || !document.fullscreenElement));
   }
 
   /**
@@ -133,6 +137,8 @@ export class UI {
       if (this.onSettingsOpen) this.onSettingsOpen();
     });
     e.close.addEventListener('click', () => (e.settings.hidden = true));
+    e.landscapeBtn.addEventListener('click', () => { if (this.onLandscape) this.onLandscape(); });
+    document.addEventListener('fullscreenchange', () => this.updateOrientationHint());
     e.apply.addEventListener('click', () => {
       const prevQuality = this.settings.quality;
       this.settings.quality = e.quality.value;
