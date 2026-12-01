@@ -107,10 +107,21 @@ export class DishUI {
   }
 
   close() {
+    const d = this.dish, judged = this.judge;
+    // 審査した料理は、保存がまだなら先に保存（写真はここで撮る）
+    if (judged && d && !d.savedId && !this._saving) this.save(d);
     this.el.hidden = true;
     this.layer.hidden = true;
     document.body.classList.remove('dish-view');
     this.dish = null;
+    if (judged && d) {
+      // テーブルから料理を下げる
+      const items = this.game.items;
+      items._detach(d);
+      d.object.removeFromParent();
+      this.game.pipeline.requestShadowUpdate();
+      this.game.ui.toast('審査の終わった料理を下げました（料理図鑑に保存されています）', 2600);
+    }
   }
 
   /** 料理のまわりを回るカメラ（画面を開いている間、毎フレーム） */
@@ -186,12 +197,12 @@ export class DishUI {
   }
 
   /** 料理の写真を撮って、図鑑に保存する */
-  async save() {
-    const dish = this.dish;
+  async save(dishArg = null) {
+    const dish = dishArg || this.dish;
     if (!dish || this._saving) return;
     this._saving = true;
     try {
-      const photo = this.capture();
+      const photo = this.capture(dish);
       const rec = await saveDish(dish, photo);
       dish.savedId = rec.id;
       sfx('take');
@@ -205,8 +216,8 @@ export class DishUI {
   }
 
   /** 料理を真ん中に写した写真（正方形・360px） */
-  capture() {
-    const g = this.game, cam = g.camera, dish = this.dish;
+  capture(dishArg = null) {
+    const g = this.game, cam = g.camera, dish = dishArg || this.dish;
     const c = new THREE.Vector3();
     const box = dishBox(dish.object);
     box.getCenter(c);

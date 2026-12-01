@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { dishTaste } from './Taste.js';
 import { FOOD_SCALE } from '../ingredients/IngredientModels.js';
 import { INGREDIENT_MAP } from '../data/ingredients.js';
+import { pileItem, piecesOf } from './Pile.js';
 
 // ---------------------------------------------------------------------------
 // お皿と完成料理（第6段階）
@@ -23,7 +24,8 @@ export const DISH_INGREDIENT = {
 };
 
 let plateGeo = null;
-const plateMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.22, metalness: 0 });
+// 陶器のお皿：つやを抑える（光りすぎて白飛びしないように）
+const plateMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: 0.62, metalness: 0, envMapIntensity: 0.45 });
 const rimMat = new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 0.35 });
 
 export function plateModel() {
@@ -94,12 +96,6 @@ export class Dish {
     const o = item.object;
     o.removeFromParent();
     o.scale.copy(o.scale); // 加熱で縮んだ大きさはそのまま
-    const size = o.userData.size;
-    const r = Math.max(size.x, size.z) / 2;
-    const n = this.foods.length;
-    // 真ん中から外へ、ひまわりの種のように少しずつずらして盛る
-    const a = n * 2.4 + 0.6, rr = Math.min(PLATE_R * 0.62 - r * 0.4, n ? PLATE_R * 0.22 * Math.sqrt(n) : 0);
-    o.position.set(Math.cos(a) * Math.max(0, rr), PLATE_TOP - (o.userData.bottom || 0) + n * 0.004, Math.sin(a) * Math.max(0, rr));
     o.rotation.set(0, Math.random() * Math.PI * 2, 0);
     o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
     this.object.add(o);
@@ -107,7 +103,47 @@ export class Dish {
     item.cookware = null;
     this.foods.push(item);
     this.judged = null;
+    this.arrange();
     this._refresh();
+  }
+
+  /**
+   * 自動の盛り付け：ご飯は片側、おかずは反対側（ご飯が無ければ真ん中）。
+   * 重い具を中心に、ほかの具をまわりに。切った具はそれぞれ低い山に寄せて盛る
+   */
+  arrange() {
+    const foods = this.foods;
+    if (!foods.length) return;
+    const R = PLATE_R * 0.8;
+    const rice = foods.filter((f) => f.cook?.rice);
+    const others = foods.filter((f) => !f.cook?.rice).sort((a, b) => b.weight - a.weight);
+    const area = rice.length && others.length ? { x: R * 0.34, z: 0, r: R * 0.6 } : { x: 0, z: 0, r: R };
+    const spots = [];
+    rice.forEach((f, i) => spots.push([f, others.length ? -R * 0.42 : 0, i * 0.05, others.length ? R * 0.52 : R * 0.8]));
+    // おかず：一番重い具を奥（お皿のローカル +z ＝置いた時に向こう側）に、ほかの具を手前に弧を描くように
+    const n = others.length;
+    const radiusOf = (f) => { const sz = f.object.userData.size || { x: 0.1, z: 0.1 }; return Math.max(sz.x, sz.z) / 2 * (f.object.scale.x || 1); };
+    others.forEach((f, i) => {
+      if (n === 1) { spots.push([f, area.x, area.z, area.r]); return; }
+      if (i === 0) {
+        const whole = piecesOf(f).length < 2;
+        const mr = whole ? Math.min(area.r * 0.75, radiusOf(f)) : area.r * 0.42;
+        spots.push([f, area.x, area.z + Math.max(0, area.r - mr) * 0.55, mr]);
+        return;
+      }
+      const k = n - 1, j = i - 1;
+      const a = k === 1 ? -Math.PI / 2 : -Math.PI / 2 + (j / (k - 1) - 0.5) * Math.min(2.3, 0.9 * k);
+      const pr = Math.min(area.r * 0.36, (area.r * 0.6 * Math.PI) / (k + 1));
+      spots.push([f, area.x + Math.cos(a) * area.r * 0.55, area.z + Math.sin(a) * area.r * 0.55, pr]);
+    });
+    this.object.updateMatrixWorld(true);
+    const ws = this.object.getWorldScale(new THREE.Vector3()).x;
+    for (const [f, x, z, r] of spots) {
+      const o = f.object;
+      o.position.set(x, PLATE_TOP - (o.userData.bottom || 0) * o.scale.y, z);
+      o.updateMatrixWorld(true);
+      if (piecesOf(f).length > 1) pileItem(f, this.object, new THREE.Vector3(x, 0, z), r, PLATE_TOP, { seed: f.uid || 0, maxHeight: PLATE_R * 0.3 });
+    }
   }
 
   _refresh() {

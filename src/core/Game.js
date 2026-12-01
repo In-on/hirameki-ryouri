@@ -27,6 +27,7 @@ import { HingedDoor } from '../interaction/Interactable.js';
 import { createNoren } from '../world/props/Noren.js';
 import { RiceCooker } from '../cooking/RiceCooker.js';
 import { ArrangeUI } from '../ui/ArrangeUI.js';
+import { PortionUI } from '../ui/PortionUI.js';
 import { buildStore } from '../world/Store.js';
 import { setRoundSegments } from '../world/Batcher.js';
 import { Cutting } from '../cooking/Cutting.js';
@@ -130,6 +131,7 @@ export class Game {
     // ---- 盛り付け・完成料理・審査（第6段階） ----
     this.dishUI = new DishUI(this);
     this.arrangeUI = new ArrangeUI(this); // 採点の前の盛り付け
+    this.portionUI = new PortionUI(this); // 盛る量を選ぶ
     // ---- おかいもの：冷蔵庫の横のドアから、コンビニ（別の3D空間）へ ----
     this.location = 'kitchen';
     this.shopBtn = document.getElementById('btn-shop');
@@ -381,7 +383,8 @@ export class Game {
       || (this.cookwareUI && this.cookwareUI.isOpen) || (this.knifeMode && this.knifeMode.active)
       || (this.seasonUI && this.seasonUI.isOpen) || (this.dishUI && this.dishUI.isOpen) || (this.bookUI && this.bookUI.isOpen)
       || !document.getElementById('reset-confirm').hidden
-      || (this.arrangeUI && (this.arrangeUI.isOpen || this.arrangeUI.asking));
+      || (this.arrangeUI && (this.arrangeUI.isOpen || this.arrangeUI.asking))
+      || (this.portionUI && this.portionUI.isOpen);
   }
 
   openFridgePanel() {
@@ -458,7 +461,8 @@ export class Game {
     const dishT = cur && cur.kind === 'food' && cur.item.isDish ? cur.item : null;
     if (items.cwHeld) {
       const h = items.cwHeld;
-      p = dishT ? { name: h.name, prompt: 'お皿に盛り付ける' } : items.aimSurface ? { name: h.name, prompt: '置く（IHの口の上なら火を付けられる）' } : { name: h.name, prompt: '置く場所を狙ってください' };
+      const tossHint = h.kind === 'pan' && h.items.length ? (this.input.touchMode ? '・「調理」でふる' : '・C でふる') : '';
+      p = dishT ? { name: h.name, prompt: 'お皿に盛り付ける' } : items.aimSurface ? { name: h.name, prompt: `置く${tossHint}` } : { name: h.name, prompt: tossHint ? tossHint.slice(1) : '置く場所を狙ってください' };
     } else if (items.held && cw) {
       const h = items.held;
       p = h.isDish ? { name: '料理', prompt: `${cw.name}から盛り付ける` }
@@ -507,14 +511,17 @@ export class Game {
       const held = items.cwHeld;
       const dishAim = cur && cur.kind === 'food' && cur.item.isDish ? cur.item : null;
       if (dishAim && ['use', 'grab', 'place'].includes(action)) {
-        if (!held.items.length) { ui.toast(`${held.name}に盛り付ける物がありません`, 1600); return; }
-        held.releaseItems();
         items.plateFrom(dishAim, held);
-        items._refreshInteractable(dishAim);
         return;
       }
       if (['use', 'grab', 'place'].includes(action)) { items.placeCookware(); return; }
-      if (action === 'cook' || action === 'inspect') { this.cookwareUI.open(held); return; }
+      if (action === 'cook') {
+        // 持ったまま「調理」＝フライパンをふる（チャーハンのように具が宙を舞う）
+        if (held.kind === 'pan') held.toss();
+        else this.cookwareUI.open(held);
+        return;
+      }
+      if (action === 'inspect') { this.cookwareUI.open(held); return; }
     }
     // 何も持たずにフライパン・鍋を「持つ」→ 持ち上げる
     if (action === 'grab' && cur && cur.kind === 'cookware' && !items.held) { items.pickUpCookware(cur.cw); return; }

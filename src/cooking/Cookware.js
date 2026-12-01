@@ -6,6 +6,7 @@ import { cookLoop, sfx } from '../audio/Sfx.js';
 import { dishTaste, SEASONING, recipeAmount } from './Taste.js';
 import { logStep, mark } from './Recipe.js';
 import { INGREDIENT_MAP } from '../data/ingredients.js';
+import { pileItem, piecesOf } from './Pile.js';
 
 // ---------------------------------------------------------------------------
 // 調理器具（第4段階）：フライパン・鍋。IH の上にのっていて、火力を変えて加熱する。
@@ -87,7 +88,11 @@ class CookwareInteractable extends Interactable {
   constructor(cw) {
     const w = cw.kind === 'pan' ? 0.27 : 0.23;
     const h = cw.kind === 'pan' ? 0.06 : 0.14;
-    super({ name: cw.name, verb: '調べる', hitMeshes: [hitBox(cw.object, w, h, w, 0, h / 2, 0)] });
+    // 本体と取っ手（具でいっぱいでも、取っ手を狙えばフライパンを持てる）
+    const hits = [hitBox(cw.object, w, h, w, 0, h / 2, 0)];
+    if (cw.kind === 'pan') hits.push(hitBox(cw.object, 0.22, 0.06, 0.06, 0.25, 0.055, 0));
+    else for (const s of [-1, 1]) hits.push(hitBox(cw.object, 0.06, 0.05, 0.05, s * 0.115, 0.105, 0));
+    super({ name: cw.name, verb: '調べる', hitMeshes: hits });
     this.cw = cw;
     this.kind = 'cookware';
   }
@@ -182,7 +187,7 @@ export class Cookware {
   get heatName() { return HEAT_LEVELS[this.heat]; }
 
   setHeat(level) {
-    if (level > 0 && this.burner == null) {
+    if (level > 0 && !this.overStove) {
       this.game.ui.toast(`${this.name}をIHコンロの上に置くと火を付けられます`, 2000);
       return;
     }
@@ -214,40 +219,23 @@ export class Cookware {
     this.temp = THREE.MathUtils.lerp(this.temp, 22, type === 'oil' ? 0.1 : 0.85);
   }
 
-  /** 切った食材（まな板の上の並び）を、鍋の中に収まるよう山に寄せ集める */
+  /** みじん切りの下地の山は鍋では使わない（切れだけを鍋に広げる） */
   _gather(o) {
     if (!o.userData.cutModel || o.userData.gathered) return;
     o.userData.gathered = true;
     const holder = o.userData.inner || o;
-    const R = (this.innerR * this.S * 0.8) / (o.userData.scale || 1); // 切れの座標は表示倍率をかける前の大きさ
-    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-    const spot = (i, n) => {
-      // ひまわりの種の並び方で円の中に均等に散らす（多いほど少し積み重なる）
-      const a = i * 2.39996, r = R * Math.sqrt((i + 0.5) / n);
-      return [Math.cos(a) * r, Math.sin(a) * r, Math.floor(i / 40) * 0.004];
-    };
-    for (const c of holder.children) {
-      if (c.isInstancedMesh) {
-        for (let i = 0; i < c.count; i++) {
-          c.getMatrixAt(i, m);
-          m.decompose(p, q, s);
-          const [x, z, lift] = spot(i, c.count);
-          p.set(x, p.y * 0.4 + lift, z);
-          q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 1.7));
-          m.compose(p, q, s);
-          c.setMatrixAt(i, m);
-        }
-        c.position.set(0, 0, 0);
-        c.instanceMatrix.needsUpdate = true;
-        c.computeBoundingBox();
-        c.computeBoundingSphere();
-      }
-    }
     const meshes = holder.children.filter((c) => c.isMesh && !c.isInstancedMesh && !c.userData.interactable);
-    if (meshes.length > 1) meshes.forEach((c, i) => { const [x, z] = spot(i, meshes.length); c.position.set(x, 0, z); });
-    else if (meshes.length === 1 && holder.children.length > 1) meshes[0].visible = false; // みじん切りの下地の山は鍋では使わない
-    const box = new THREE.Box3().setFromObject(o);
-    o.userData.size = box.getSize(new THREE.Vector3());
+    if (meshes.length === 1 && holder.children.length > 1) meshes[0].visible = false;
+  }
+
+  /** 鍋の底の中心（ワールド） */
+  _bottomCenter(out = new THREE.Vector3()) {
+    return this.object.localToWorld(out.set(0, this.bottomY, 0));
+  }
+
+  /** 切った具を鍋の中に低い山に広げる（seed を変えると並びが変わる） */
+  _pile(item, seed = 0) {
+    return pileItem(item, this.object, new THREE.Vector3(0, 0, 0), this.innerR * 0.78, this.bottomY, { seed, maxHeight: 0.025 });
   }
 
   /** 食材を入れる位置（底の上、他と重ならないよう少しずらす） */
@@ -257,6 +245,18 @@ export class Cookware {
     o.position.set(0, 0, 0);
     o.updateMatrixWorld(true);
     this._gather(o);
+    if (piecesOf(item).length > 1) {
+      // 切った具：食材の中心を鍋の真ん中に置き、切れを鍋いっぱいに低く広げる
+      const c = this._bottomCenter();
+      o.position.set(c.x, c.y - (o.userData.bottom || 0), c.z);
+      o.rotation.set(0, Math.random() * Math.PI * 2, 0);
+      o.updateMatrixWorld(true);
+      this._pile(item, Math.random() * 10);
+      const mass = this.liquid === 'water' ? 1500 : this.liquid === 'deepOil' ? 900 : 700;
+      this.temp -= (this.temp - 20) * Math.min(0.5, item.weight / (mass + item.weight));
+      this.items.push(item);
+      return;
+    }
     const size = o.userData.size;
     const r = Math.max(size.x, size.z) / 2;
     const maxR = Math.max(0, this.innerR * this.S - r * 0.7);
@@ -304,7 +304,7 @@ export class Cookware {
   // ---------------------------------------------------------------- 持ち運び
   /** 持ち上げる：中の具も一緒に動く。コンロから離すので火は止める */
   pickUp(hand) {
-    if (this.heat) this.setHeat(0);
+    this.liftedFrom = this.burner; // 持ち上げた口（この近くにいる間は火にかけたまま）
     this.autoStir = false;
     this.game.interaction.remove(this.interactable);
     for (const it of this.items) {
@@ -313,7 +313,6 @@ export class Cookware {
       this.object.attach(it.object);
     }
     this.burner = null;
-    this.ring.material.opacity = 0;
     this.carried = true;
     hand.add(this.object);
     // 手元では小さめに（画面をふさがないように）。取っ手を右手側に
@@ -339,7 +338,10 @@ export class Cookware {
       if (it.interactable) this.game.interaction.add(it.interactable);
     }
     this.carried = false;
+    this._tossAnim = null;
     this.burner = burner;
+    this.liftedFrom = null;
+    if (burner == null && this.heat) this.setHeat(0); // コンロの外に置いたら火を止める
     if (burner != null) this.ring.position.copy(this.game.kitchen.burners[burner]).add(new THREE.Vector3(0, 0.001, 0));
     this.game.interaction.add(this.interactable);
     this.game.pipeline.requestShadowUpdate();
@@ -415,20 +417,88 @@ export class Cookware {
     const R = this.innerR * this.S * 0.55;
     for (const it of this.items) {
       const o = it.object;
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R;
-      o.position.x = c.x + Math.cos(a) * r;
-      o.position.z = c.z + Math.sin(a) * r;
-      o.rotation.y += (Math.random() - 0.5) * 2.4;
-      const holder = o.userData.inner;
-      if (holder) holder.rotation.y += (Math.random() - 0.5) * 1.5;
+      // 目標の位置・向き（update で少しずつ近づける）。切った具は山のまま回す
+      if (piecesOf(it).length > 1) o.userData.stirT = { x: o.position.x, z: o.position.z, ry: o.rotation.y + (Math.random() - 0.5) * 1.6 };
+      else {
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * R;
+        o.userData.stirT = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r, ry: o.rotation.y + (Math.random() - 0.5) * 2.4 };
+      }
     }
-    // 焼き色をならす（混ぜると焦げにくく、むらが減る）
+    this._mixEffects();
+    sfx(auto ? 'stirSoft' : 'stir');
+  }
+
+  /** 混ぜた時の効果：焼き色をならす（混ぜると焦げにくく、むらが減る） */
+  _mixEffects() {
     if (this.items.length > 1) {
       const avg = this.items.reduce((s, i) => s + (i.cook?.brown ?? 0), 0) / this.items.length;
       for (const it of this.items) if (it.cook) it.cook.brown = it.cook.brown * 0.6 + avg * 0.4;
     }
-    sfx(auto ? 'stirSoft' : 'stir');
-    this.game.pipeline.requestShadowUpdate();
+  }
+
+  /** 持ち上げた口の近く（コンロの上）にいるか：持ったまま火にかけていられる */
+  get overStove() {
+    if (this.burner != null) return true;
+    if (!this.carried || this.liftedFrom == null) return false;
+    const b = this.game.kitchen.burners[this.liftedFrom];
+    const p = this.game.player.position;
+    return Math.hypot(p.x - b.x, p.z - b.z) < 1.35;
+  }
+
+  /**
+   * フライパンをふる（持っている時）：具が宙に舞って、ひっくり返って戻る。混ぜたのと同じ効果
+   */
+  toss() {
+    if (!this.carried) return false;
+    if (this._tossAnim) return true;
+    if (!this.items.length) { this.game.ui.toast(`${this.name}が空です`, 1200); return false; }
+    this.stirCount++;
+    this.lastStir = performance.now() / 1000;
+    logStep(`${this.name}をふって炒める`, { cw: this, merge: 'toss', count: (n) => `${this.name}をふって炒める（${n}回）` });
+    const R = this.innerR * 0.5;
+    this._tossAnim = {
+      t: 0,
+      base: { p: this.object.position.clone(), r: this.object.rotation.clone() },
+      items: this.items.map((it, i) => {
+        const o = it.object;
+        const pieces = piecesOf(it).length > 1;
+        const a = Math.random() * Math.PI * 2, r = pieces ? 0 : Math.sqrt(Math.random()) * R;
+        return {
+          o, from: o.position.clone(), rot: o.rotation.clone(),
+          to: new THREE.Vector3(pieces ? o.position.x : Math.cos(a) * r, o.position.y, pieces ? o.position.z : Math.sin(a) * r),
+          h: 0.07 + Math.random() * 0.05 + i * 0.01, spin: (Math.random() < 0.5 ? -1 : 1) * (Math.PI * (0.8 + Math.random() * 0.6)),
+          ry: (Math.random() - 0.5) * 2,
+        };
+      }),
+    };
+    sfx('stir');
+    return true;
+  }
+
+  _updateToss(dt) {
+    const A = this._tossAnim;
+    if (!A) return;
+    A.t += dt / 0.55;
+    const t = Math.min(1, A.t);
+    // フライパン：前へ押し出して、手前にしゃくる
+    const k = Math.sin(t * Math.PI);
+    this.object.position.set(A.base.p.x, A.base.p.y + k * 0.02, A.base.p.z - Math.sin(t * Math.PI * 2) * 0.05);
+    this.object.rotation.set(A.base.r.x - k * 0.35, A.base.r.y, A.base.r.z);
+    // 具：放物線を描いて舞い、くるっと返って着地
+    for (const it of A.items) {
+      const u = THREE.MathUtils.clamp((t - 0.12) / 0.8, 0, 1);
+      it.o.position.lerpVectors(it.from, it.to, u);
+      it.o.position.y = it.from.y + 4 * it.h * u * (1 - u);
+      it.o.rotation.set(it.rot.x + it.spin * u, it.rot.y + it.ry * u, it.rot.z);
+    }
+    if (t >= 1) {
+      for (const it of A.items) { it.o.position.copy(it.to); it.o.rotation.set(it.rot.x, it.rot.y + it.ry, it.rot.z); }
+      this.object.position.copy(A.base.p);
+      this.object.rotation.copy(A.base.r);
+      this._tossAnim = null;
+      this._mixEffects();
+      sfx('stirSoft');
+    }
   }
 
   setLid(on) {
@@ -487,14 +557,29 @@ export class Cookware {
     const dtSim = dt * SIM_SPEED;
     const L = this.liquid;
     const water = L === 'water';
-    if (this.burner == null && this.heat) this.heat = 0;
-    const target = (water ? WATER_TARGET : L === 'deepOil' ? DEEP_TARGET : PAN_TARGET)[this.heat];
-    const tau = (water ? TAU.water : L === 'deepOil' ? TAU.deepOil : TAU.pan)[this.heat] * (this.lid ? 0.7 : 1);
+    // コンロの上（持っていても口の近く）にいる時だけ火が効く
+    const heat = this.overStove ? this.heat : 0;
+    const target = (water ? WATER_TARGET : L === 'deepOil' ? DEEP_TARGET : PAN_TARGET)[heat];
+    const tau = (water ? TAU.water : L === 'deepOil' ? TAU.deepOil : TAU.pan)[heat] * (this.lid ? 0.7 : 1);
+    this._updateToss(dt);
+    // 混ぜた時の動き：目標の位置・向きへなめらかに
+    if (!this.carried) {
+      const k = 1 - Math.exp(-dt * 7);
+      for (const it of this.items) {
+        const T = it.object.userData.stirT;
+        if (!T) continue;
+        const o = it.object;
+        o.position.x += (T.x - o.position.x) * k;
+        o.position.z += (T.z - o.position.z) * k;
+        o.rotation.y += (T.ry - o.rotation.y) * k;
+        if (Math.abs(T.ry - o.rotation.y) < 0.002 && Math.hypot(T.x - o.position.x, T.z - o.position.z) < 0.0005) delete o.userData.stirT;
+      }
+    }
     this.temp += (target - this.temp) * (1 - Math.exp(-dtSim / tau));
-    if (this.heat > 0) this.time += dtSim;
+    if (heat > 0) this.time += dtSim;
     // 沸騰すると水が減る（ふたをすると減りにくい）。煮込むほど味がしみる
     if (water && this.temp > 97) {
-      const rate = [0, 0.05, 0.15, 0.28][this.heat] * (this.lid ? 0.2 : 1); // ml / 秒（ゲーム内）
+      const rate = [0, 0.05, 0.15, 0.28][heat] * (this.lid ? 0.2 : 1); // ml / 秒（ゲーム内）
       this.liquidMl = Math.max(0, this.liquidMl - rate * dtSim);
       this._updateLiquidLevel();
       if (this.liquidMl < 30) { this.setLiquid(null); this.game.ui.toast('鍋の水がなくなりました（空焚きに注意）', 2400); }
@@ -506,7 +591,7 @@ export class Cookware {
       if (this._stirTimer > 1.4) { this._stirTimer = 0; this.stir(true); }
     }
     this._applyGlaze();
-    const onHeat = this.heat > 0 || this.temp > 60;
+    const onHeat = heat > 0 || this.temp > 60;
     let maxBrown = 0;
     for (const item of this.items) {
       if (this.temp > 30 || item.cook) heatItem(item, this, dtSim);
@@ -515,7 +600,7 @@ export class Cookware {
       maxBrown = Math.max(maxBrown, item.cook?.brown ?? 0);
     }
     // IH の光
-    this.ring.material.opacity = [0, 0.35, 0.6, 0.9][this.heat];
+    this.ring.material.opacity = [0, 0.35, 0.6, 0.9][heat];
     // 湯気・煙
     const boiling = water && this.temp > 92;
     const steaming = this.items.length > 0 && this.temp > 105;

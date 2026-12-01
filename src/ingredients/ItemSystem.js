@@ -10,6 +10,7 @@ import { STATES } from '../data/ingredients.js';
 import { Dish, plateModel } from '../cooking/Dish.js';
 import { logStep, linkItems, mark } from '../cooking/Recipe.js';
 import { amountLabel } from '../cooking/Taste.js';
+import { piecesOf } from '../cooking/Pile.js';
 
 let nextUid = 1;
 
@@ -163,12 +164,31 @@ export class ItemSystem {
     this.game.ui.toast(this.game.input.touchMode ? 'お皿を持ってフライパン・鍋を狙い「持つ」で盛り付けます' : 'お皿を持ってフライパン・鍋をクリックすると盛り付けられます', 3000);
   }
 
-  /** 持っているお皿に、フライパン・鍋の中身を盛り付ける */
+  /** 盛り付ける量を聞いてから盛る（具ごとに 0〜100%） */
   plateFrom(dish, cw) {
     if (!cw.items.length) { this.game.ui.toast(`${cw.name}に盛り付ける物がありません`, 1600); return false; }
-    // たれ：フライパンは全部、鍋（汁）は具の分だけ一緒にのる
-    const foodW = cw.items.reduce((s, i) => s + i.weight, 0);
-    const share = cw.liquid === 'water' ? cw.absorb * (foodW / (foodW + cw.liquidMl)) : 1;
+    const items = [...cw.items];
+    this.game.portionUI.open(`${cw.name}から盛り付ける量`, items.map((it) => ({ name: `${it.name}${it.cut ? `（${it.cut.name}）` : ''}`, weight: it.weight, divisible: this.canSplit(it) })),
+      (fr) => { if (fr) this._plateFrom(dish, cw, items, fr); });
+    return true;
+  }
+
+  _plateFrom(dish, cw, items, fr) {
+    // 実際に盛る具（一部だけなら分ける）
+    const moving = [];
+    items.forEach((it, i) => {
+      const f = fr[i];
+      if (!cw.items.includes(it) || f <= 0.001) return;
+      if (f >= 0.999 || !this.canSplit(it)) { if (f >= 0.5 || !this.canSplit(it)) moving.push({ item: it, whole: true }); return; }
+      const part = this.splitPortion(it, f);
+      if (part) moving.push({ item: part, whole: false, from: it });
+    });
+    if (!moving.length) { this.game.ui.toast('盛る量が 0 です', 1400); return; }
+    // たれ：取った具の重さの分だけ一緒にのる（鍋の汁は、具にからんだ分だけ）
+    const totalW = cw.items.reduce((s, i) => s + i.weight, 0) + moving.filter((m) => !m.whole).reduce((s, m) => s + m.item.weight, 0);
+    const takeW = moving.reduce((s, m) => s + m.item.weight, 0);
+    const ratio = totalW ? takeW / totalW : 1;
+    const share = (cw.liquid === 'water' ? cw.absorb * (totalW / (totalW + cw.liquidMl)) : 1) * ratio;
     for (const s of cw.seasonings) {
       if (s.id === 'oil' && cw.liquid !== 'water') continue; // ひいた油は鍋に残る（揚げ油の吸った分は具に入っている）
       dish.addSeasoning(s.id, s.g * share);
@@ -178,37 +198,125 @@ export class ItemSystem {
     // レシピ：加熱の時間と仕上がり → 盛り付け
     const mins = Math.round(cw.time / 60);
     if (mins > 0) logStep(`${cw.name}で約${mins}分加熱する（${[...new Set(cw.items.map((i) => STATES[i.state] ?? i.state))].join('・')}）`, { cw });
-    logStep(`お皿に盛り付ける`, { items: [dish], cw });
+    logStep(ratio < 0.98 ? `お皿に盛り付ける（約${Math.round(takeW)}g）` : 'お皿に盛り付ける', { items: [dish], cw });
     dish.sessions = dish.sessions || [];
     dish.sessions.push({ cw: cw.id, from: cw.sessionStart ?? 0, to: mark() });
-    cw.sessionStart = mark();
-    cw.time = 0;
+    if (!cw.items.length || moving.every((m) => m.whole) && moving.length === cw.items.length) { cw.sessionStart = mark(); cw.time = 0; }
     cw._updateSauce?.();
-    for (const item of [...cw.items]) {
-      cw.removeItem(item);
-      this._detach(item);
+    for (const m of moving) {
+      const item = m.item;
+      if (m.whole) { cw.removeItem(item); this._detach(item); }
+      // フライパンを持ったまま盛る時は、手元用の大きさを元に戻す
+      const cs = (m.from || item).object.userData.carryScale;
+      if (cs) { item.object.scale.copy(cs); delete item.object.userData.carryScale; }
+      item.object.removeFromParent();
       dish.addFood(item);
     }
+    if (!this.held || this.held !== dish) this._refreshInteractable(dish);
     this._showHand();
     this._notify();
     sfx('placeBoard');
     this.game.pipeline.requestShadowUpdate();
     this.game.ui.toast(`${dish.name}を盛り付けました（約${dish.weight}g）。ダイニングテーブルに置くと採点されます`, 3200);
-    return true;
   }
 
-  /** 置いてあるお皿に、持っている食材をのせる */
+  /** 置いてあるお皿に、持っている食材をのせる（切った具は量を選べる） */
   addToDish(dish) {
-    const item = this._popHeld();
+    const top = this.held;
+    if (!top || top.isDish || top === dish) return;
+    if (!this.canSplit(top)) { this._addToDish(dish, 1); return; }
+    this.game.portionUI.open('お皿にのせる量', [{ name: `${top.name}${top.cut ? `（${top.cut.name}）` : ''}`, weight: top.weight, divisible: true }],
+      (fr) => { if (fr && this.held === top) this._addToDish(dish, fr[0]); });
+  }
+
+  _addToDish(dish, f) {
+    if (f <= 0.001) return;
+    let item;
+    if (f >= 0.999) item = this._popHeld();
+    else { item = this.splitPortion(this.held, f); this._showHand(); }
     if (!item) return;
     item.object.scale.setScalar(1);
     if (item.cook) applyCookLook(item);
     dish.addFood(item);
-    logStep(`${item.name}${item.cut ? `（${item.cut.name}）` : ''}をお皿にのせる`, { items: [item, dish] });
+    logStep(`${item.name}${item.cut ? `（${item.cut.name}）` : ''}${f < 0.999 ? `を約${item.weight}g` : ''}をお皿にのせる`, { items: [item, dish] });
     this._refreshInteractable(dish);
     this._notify();
     sfx('place');
-    this.game.ui.toast(`${item.name}をお皿にのせました（${dish.name}）`, 1800);
+    this.game.ui.toast(`${item.name}をお皿にのせました（約${item.weight}g・${dish.name}）`, 1800);
+  }
+
+  /** 一部だけ取り分けられるか（切った具が2切れ以上） */
+  canSplit(item) {
+    return !item.isDish && piecesOf(item).length >= 2;
+  }
+
+  /**
+   * 切った具を割合 f だけ取り分けて、新しい食材にする（元の食材は残りになる）。
+   * 形は複製して、切れを分け合う（InstancedMesh は後ろの切れを、Mesh の切れは後ろの物を渡す）
+   */
+  splitPortion(item, f) {
+    const src = [];
+    item.object.traverse((c) => src.push(c));
+    // userData には循環する参照（食材・当たり判定）があるので、複製の間だけ外す
+    const saved = src.map((c) => c.userData);
+    src.forEach((c) => { c.userData = {}; });
+    const copy = item.object.clone(true);
+    src.forEach((c, i) => { c.userData = saved[i]; });
+    const dst = [];
+    copy.traverse((c) => dst.push(c));
+    const hit = [];
+    src.forEach((c, i) => {
+      const ud = { ...c.userData };
+      delete ud.foodItem;
+      delete ud.stirT;
+      if (ud.interactable) { hit.push(dst[i]); delete ud.interactable; }
+      if (ud.inner) ud.inner = dst[src.indexOf(ud.inner)];
+      dst[i].userData = ud;
+      if (dst[i].isMesh && !c.userData.interactable) dst[i].material = Array.isArray(dst[i].material) ? dst[i].material.map((m) => m.clone()) : dst[i].material.clone();
+    });
+    hit.forEach((h) => h.removeFromParent());
+    // 切れを分ける
+    const holderOf = (o) => o.userData.inner || o;
+    const meshesA = [], meshesB = [];
+    src.forEach((c, i) => {
+      const d = dst[i];
+      if (c.isInstancedMesh) {
+        const n = c.count, keep = Math.max(0, Math.min(n, Math.round(n * (1 - f))));
+        const m = new THREE.Matrix4();
+        for (let k = keep; k < n; k++) { c.getMatrixAt(k, m); d.setMatrixAt(k - keep, m); }
+        d.count = n - keep;
+        c.count = keep;
+        c.instanceMatrix.needsUpdate = true;
+        d.instanceMatrix.needsUpdate = true;
+        c.computeBoundingSphere(); d.computeBoundingSphere();
+      } else if (c.isMesh && !c.userData.interactable && item.cut && (c.parent === holderOf(item.object) || c.parent === item.object)) {
+        meshesA.push(c); meshesB.push(d);
+      }
+    });
+    if (meshesA.length > 1) {
+      const keep = Math.max(1, Math.min(meshesA.length - 1, Math.round(meshesA.length * (1 - f))));
+      meshesA.slice(keep).forEach((m) => m.removeFromParent());
+      meshesB.slice(0, keep).forEach((m) => m.removeFromParent());
+    }
+    const part = new FoodItem(item.ingredient.id, copy);
+    const w = Math.max(1, Math.round(item.weight * f));
+    part.weight = w;
+    item.weight = Math.max(1, item.weight - w);
+    part.state = item.state;
+    part.washed = item.washed;
+    part.glaze = item.glaze;
+    if (item.cook) {
+      part.cook = JSON.parse(JSON.stringify(item.cook));
+      part.cook.w0 = item.cook.w0 * f; part.cook.oil = (item.cook.oil || 0) * f;
+      item.cook.w0 *= 1 - f; item.cook.oil = (item.cook.oil || 0) * (1 - f);
+    }
+    if (item.cut) {
+      const pc = item.cut.pieceCount, ec = item.cut.estCount ?? pc;
+      part.cut = { ...item.cut, pieceCount: Math.max(1, Math.round(pc * f)), estCount: Math.max(1, Math.round(ec * f)) };
+      item.cut = { ...item.cut, pieceCount: Math.max(1, pc - part.cut.pieceCount), estCount: Math.max(1, ec - part.cut.estCount) };
+    }
+    linkItems(part, item);
+    return part;
   }
 
   /** 置いてある物の当たり判定を作り直す（大きさが変わった時） */
@@ -548,7 +656,9 @@ export class ItemSystem {
     cw.pickUp(this.toolHand);
     this.cwHeld = cw;
     sfx('pick');
-    this.game.ui.toast(`${cw.name}を持ちました。IHコンロの口を狙って置くと、また火を付けられます`, 2400);
+    this.game.ui.toast(cw.kind === 'pan'
+      ? `${cw.name}を持ちました。コンロの前で「調理」（PC は C）を押すと、ふって炒められます`
+      : `${cw.name}を持ちました。IHコンロの口を狙って置くと、また火にかけられます`, 2800);
     this._notifyTool();
     this.game.pipeline.requestShadowUpdate();
     return true;

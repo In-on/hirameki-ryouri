@@ -106,5 +106,10 @@ Three.js + Vite。画像生成AI・有料API・外部アセットは使わず、
 - 新しい静的な物は Batcher に追加。動く物（扉・食材）は個別メッシュにして、動いたら影の更新を要求する。
 - スマホの描画負荷（medium）：キッチン約116ドローコール・約13万三角形・ライト10個、コンビニ約81・約5万。軽くするために medium は画素比 1.25・MSAA 2・ブルーム 1/4 解像度・extraSpots なし（スポット→点光源1つ）・角丸 roundSegments 1（Batcher.setRoundSegments）・コンビニの面光源2つ。加熱中の影の描き直しは 0.4 秒に1回。ライト（特に RectAreaLight）・三角形・透明物を増やしすぎない。
 - 観葉植物（Decor.floorPlant(ctx,x,z,'fig'|'monstera')）：葉の質感は materials/plantTextures.js（Canvas で輪郭・葉脈・バンプ）。葉の板は輪郭の幅（figWidth/monsteraWidth）に合わせて細めてある（四角い板だと AO で白い四角が出る）。葉は影を落とさない（noShadow）。
+- 切った具の並べ方は `cooking/Pile.js`（pileItem：frame＝お皿・鍋のローカル座標で、切れを低い山に並べる。傾いていても OK）。鍋に入れると鍋いっぱいに低く広げる（以前は切れを高く積んで器のような形になっていた）。混ぜる（stir）は瞬間移動ではなく stirT へなめらかに動かす。
+- お皿の自動盛り付け：Dish.arrange()（addFood のたびに全体を並べ直す）。ご飯は片側、一番重いおかずは奥（ローカル +z）、ほかの具は手前に弧状に。お皿は光りすぎない陶器（roughness 0.62）。
+- 盛る量：`ui/PortionUI.js`。plateFrom（フライパン・鍋→お皿）・addToDish（持った具→お皿）・炊飯器でよそう時に、具ごとに 0〜100% を選ぶ。一部だけ取る時は ItemSystem.splitPortion（形を複製して切れを分け合う。userData の循環参照に注意）。丸ごとの食材は入れる／入れない。
+- フライパンをふる：持ったまま「調理」（PC は C）→ Cookware.toss()（具が宙を舞って返る＝混ぜたのと同じ効果）。持ち上げても、持ち上げた口から 1.35m 以内なら火にかかったまま（overStove）。取っ手にも当たり判定があるので、具でいっぱいでも取っ手を狙えば持てる。
+- 審査が終わった料理は、審査画面を閉じるとテーブルから下げる（DishUI.close。保存がまだなら先に保存）。右上のリセットは「料理リセット」と文字付き。
 - コンビニの温かい物は world/StoreFood.js（中華まん3種・フライドチキン・おでん鍋。InstancedMesh）。
 - Unity 版（このフォルダの1つ上の Assets/ 等）は初期に作った別物で、現在は使っていない。触らない。

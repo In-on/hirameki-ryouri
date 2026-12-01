@@ -238,15 +238,23 @@ export class RiceCooker {
       return;
     }
     if (this.state === 'done') {
-      const rice = this._takeRice();
       if (held && held.isDish) {
-        held.addFood(rice);
-        items._showHand();
-        items._notify();
-        logStep('ご飯をお皿によそう', { items: [rice, held] });
-        sfx('placeBoard');
-        ui.toast(`ご飯をよそいました（約${rice.weight}g）`, 1800);
-      } else if (held) {
+        // よそう量を選ぶ（残りは炊飯器に残る）
+        const total = Math.round(this.item.weight * RICE_COOKED_RATIO);
+        g.portionUI.open('ご飯をよそう量', [{ name: 'ご飯', weight: total, divisible: true }], (fr) => {
+          if (!fr || fr[0] <= 0.001 || this.state !== 'done' || items.held !== held) return;
+          const rice = this._takeRice(fr[0]);
+          held.addFood(rice);
+          items._showHand();
+          items._notify();
+          logStep(`ご飯を約${rice.weight}gお皿によそう`, { items: [rice, held] });
+          sfx('placeBoard');
+          ui.toast(`ご飯をよそいました（約${rice.weight}g）${this.state === 'done' ? '。炊飯器にまだ残っています' : ''}`, 2000);
+        });
+        return;
+      }
+      const rice = this._takeRice();
+      if (held) {
         ui.toast('お皿を持っていると、ご飯をよそえます。食材を置いてから取り出してください', 2200);
         this._putBack(rice);
       } else {
@@ -260,18 +268,22 @@ export class RiceCooker {
   }
 
   /** 炊けたご飯を、取り出せる食材（FoodItem）にする */
-  _takeRice() {
+  _takeRice(f = 1) {
     const raw = this.item;
-    const w0 = raw.weight;
+    const w0 = f >= 0.999 ? raw.weight : Math.max(1, Math.round(raw.weight * f));
     const rice = new FoodItem('rice', cookedRiceModel(Math.round(w0 * RICE_COOKED_RATIO)));
     rice.cook = { core: 98, peakCore: 98, brown: 0, time: COOK_SECONDS * 60, method: 'boil', done: true, w0, oil: 0, rice: true, washed: !!raw.washed };
     rice.weight = Math.round(w0 * RICE_COOKED_RATIO);
     rice.state = 'boiled';
     rice.washed = raw.washed;
     linkItems(rice, raw); // 炊く前の米の手順を引き継ぐ
-    this.item = null;
-    this.state = 'empty';
-    this._content.visible = false;
+    if (w0 < raw.weight) {
+      raw.weight -= w0; // 残りは炊飯器の中（炊けたまま）
+    } else {
+      this.item = null;
+      this.state = 'empty';
+      this._content.visible = false;
+    }
     this._lidTarget = 1;
     setTimeout(() => { this._lidTarget = 0; }, 1200);
     this._drawDisplay();
